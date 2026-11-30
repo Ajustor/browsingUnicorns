@@ -4,6 +4,13 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.34.1] - 2026-11-30
+
+### Corrigé
+
+- Windows : le navigateur ne se fige plus quand on change d'onglet pendant
+  qu'un onglet en veille qu'on vient de rouvrir se charge.
+
 ## [0.34.0] - 2026-11-28
 
 ### Ajouté
