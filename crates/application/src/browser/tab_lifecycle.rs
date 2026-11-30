@@ -33,6 +33,16 @@ impl<E: WebEngine> Browser<E> {
         Ok(self.engine.navigate(tab, address)?)
     }
 
+    /// Whether a tab shown still sleeps (its waking waits on the engine):
+    /// [`Self::show_panes`] wakes it on a later frame.
+    pub fn waking(&self) -> bool {
+        let active = self.session.active_id();
+        let partner = active.and_then(|a| self.session.split_partner(a));
+        [active, partner].into_iter().flatten().any(|id| {
+            !self.crashed.contains(&id) && self.session.tab(id).is_some_and(|t| t.is_discarded())
+        })
+    }
+
     /// Whether `tab`'s page crashed (it has none until reloaded).
     pub fn is_crashed(&self, tab: TabId) -> bool {
         self.crashed.contains(&tab)
@@ -65,7 +75,8 @@ impl<E: WebEngine> Browser<E> {
         self.engine.show(tab);
     }
 
-    /// Loads the page of `id` again if it sleeps (a new view).
+    /// Loads the page of `id` again if it sleeps (a new view). Not while
+    /// the engine can't make one: it stays asleep, see [`Self::waking`].
     pub(super) fn wake(&mut self, id: TabId) -> Result<(), BrowserError> {
         let Some(tab) = self
             .session
@@ -74,6 +85,10 @@ impl<E: WebEngine> Browser<E> {
         else {
             return Ok(());
         };
+        if !self.engine.can_open_view() {
+            log::debug!("tab {id} wakes later: the engine is busy");
+            return Ok(());
+        }
         let private = tab.is_private();
         let address = tab
             .address()
@@ -174,6 +189,33 @@ mod tests {
         assert!(take_calls(&mut b).contains(&Call::Open(t3.get(), "https://c.com/".into())));
         b.activate(t1);
         assert!(b.discard_idle(1_120, 60, &[t4]).is_empty());
+    }
+
+    #[test]
+    fn a_tab_shown_while_the_engine_is_busy_wakes_on_a_later_frame() {
+        let mut b = browser();
+        let t1 = b.open_tab(None).unwrap();
+        let t2 = b.open_tab(None).unwrap();
+        finish(&mut b, t1, "https://a.com/");
+        finish(&mut b, t2, "https://b.com/");
+        b.activate(t1);
+        b.session.tab_mut(t2).unwrap().discard();
+        b.engine.close_view(t2);
+        take_calls(&mut b);
+        // Shown from inside a wait of the engine's: no view made there.
+        b.engine.busy = true;
+        b.activate(t2);
+        assert!(
+            !take_calls(&mut b)
+                .iter()
+                .any(|c| matches!(c, Call::Open(..)))
+        );
+        assert!(b.waking());
+        // The next frame, out of it: it wakes.
+        b.engine.busy = false;
+        b.show_panes(&[(t2, Viewport::default())]);
+        assert!(take_calls(&mut b).contains(&Call::Open(t2.get(), "https://b.com/".into())));
+        assert!(!b.waking());
     }
 
     #[test]

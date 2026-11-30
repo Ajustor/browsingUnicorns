@@ -45,6 +45,11 @@ pub trait WebEngine {
         ))
     }
     fn close_view(&mut self, tab: TabId);
+    /// Whether a view can be made now. Not when the engine waits on itself
+    /// further down the stack (WebView2: the view would never come).
+    fn can_open_view(&self) -> bool {
+        true
+    }
     /// Shows the view of `tab` (hides the others); `None` hides them all.
     /// A view already shown in [`Self::show_panes`] keeps its place.
     fn show(&mut self, tab: Option<TabId>);

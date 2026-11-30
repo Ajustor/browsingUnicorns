@@ -48,6 +48,8 @@ mod webview2_address;
 #[cfg(all(windows, feature = "desktop"))]
 mod webview2_blocking;
 #[cfg(all(windows, feature = "desktop"))]
+mod webview2_com_waits;
+#[cfg(all(windows, feature = "desktop"))]
 mod webview2_cookies;
 #[cfg(all(windows, feature = "desktop"))]
 mod webview2_csp;

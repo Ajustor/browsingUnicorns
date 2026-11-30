@@ -33,6 +33,8 @@ pub(crate) enum Call {
 pub(crate) struct FakeEngine {
     pub(crate) calls: Vec<Call>,
     pub(crate) fail_open: bool,
+    /// [`WebEngine::can_open_view`] answers no.
+    pub(crate) busy: bool,
     pub(crate) cookies: Option<Vec<SiteCookie>>,
 }
 
@@ -49,6 +51,9 @@ impl WebEngine for FakeEngine {
     }
     fn close_view(&mut self, tab: TabId) {
         self.calls.push(Call::Close(tab.get()));
+    }
+    fn can_open_view(&self) -> bool {
+        !self.busy
     }
     fn show(&mut self, tab: Option<TabId>) {
         self.calls.push(Call::Show(tab.map(TabId::get)));

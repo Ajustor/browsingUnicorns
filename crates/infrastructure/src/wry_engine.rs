@@ -1301,7 +1301,27 @@ impl WebEngine for WryEngine {
         self.views.insert(tab, view);
         #[cfg(windows)]
         self.apply_extensions();
+        // Shown before it had a view (its waking waited): it appears now.
+        let area = self
+            .panes
+            .iter()
+            .find(|(t, _)| *t == tab)
+            .map(|(_, area)| *area)
+            .or((self.shown == Some(tab)).then_some(self.viewport));
+        if let Some(area) = area {
+            self.with_view(tab, "show", |v| {
+                v.set_bounds(bounds(area))?;
+                v.set_visible(true)
+            });
+            #[cfg(windows)]
+            self.cut_page();
+        }
         Ok(())
+    }
+
+    #[cfg(windows)]
+    fn can_open_view(&self) -> bool {
+        !crate::webview2_com_waits::inside_com_wait()
     }
 
     fn close_view(&mut self, tab: TabId) {

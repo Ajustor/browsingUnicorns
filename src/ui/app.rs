@@ -640,6 +640,10 @@ impl eframe::App for BrowserApp {
                 rect
             })
             .inner;
+        // A tab shown whose page couldn't be made this frame: the next one.
+        if self.browser.waking() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
 
         self.updates.window(ctx, &mut commands);
         for command in commands {
