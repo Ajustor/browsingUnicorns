@@ -112,6 +112,9 @@ pub struct Browser<E: WebEngine> {
     /// When each tab was last seen (shown, or first looked at by
     /// [`Self::discard_idle`]).
     last_seen: HashMap<TabId, Timestamp>,
+    /// By tab: where its page's video is (the page's address, seconds), to
+    /// start again there once the tab sleeps.
+    media_positions: HashMap<TabId, (WebAddress, u32)>,
     /// Tabs whose page crashed: they stay without a page (the presentation
     /// says so) until reloaded or shown again.
     crashed: std::collections::HashSet<TabId>,
@@ -140,6 +143,7 @@ impl<E: WebEngine> Browser<E> {
             pending_credential: None,
             typed_usernames: HashMap::new(),
             last_seen: HashMap::new(),
+            media_positions: HashMap::new(),
             crashed: std::collections::HashSet::new(),
             seen_cookies: SeenCookies::default(),
         }

@@ -105,6 +105,11 @@ impl<E: WebEngine> Browser<E> {
         Ok(())
     }
 
+    /// The video of `tab`'s page, at `address`, is at `seconds`.
+    pub fn media_position(&mut self, tab: TabId, address: WebAddress, seconds: u32) {
+        self.media_positions.insert(tab, (address, seconds));
+    }
+
     /// Puts to sleep the tabs not seen for `idle` seconds at `now`: their
     /// views close, their address and title stay, they load again once
     /// shown. The tabs shown (the active one, its split partner), those
@@ -115,6 +120,7 @@ impl<E: WebEngine> Browser<E> {
         let partner = active.and_then(|a| self.session.split_partner(a));
         let open: Vec<TabId> = self.session.tabs().iter().map(domain::Tab::id).collect();
         self.last_seen.retain(|id, _| open.contains(id));
+        self.media_positions.retain(|id, _| open.contains(id));
         let mut asleep = Vec::new();
         for tab in self.session.tabs() {
             let id = tab.id();
@@ -136,12 +142,34 @@ impl<E: WebEngine> Browser<E> {
         }
         for &id in &asleep {
             self.engine.close_view(id);
+            let position = self.media_positions.remove(&id);
             if let Some(tab) = self.session.tab_mut(id) {
-                tab.discard();
+                // A video starts again where it was.
+                match position.and_then(|(at, s)| resume_at(tab.address()?, &at, s)) {
+                    Some(address) => tab.discard_at(address),
+                    None => tab.discard(),
+                }
             }
         }
         asleep
     }
+}
+
+/// `address` (a YouTube video) at `seconds`, if `reported` is the same
+/// video.
+fn resume_at(address: &WebAddress, reported: &WebAddress, seconds: u32) -> Option<WebAddress> {
+    let video = youtube_video(address)?;
+    (youtube_video(reported)? == video && seconds > 0)
+        .then(|| address.with_query_value("t", &format!("{seconds}s")))
+}
+
+/// The video a YouTube watch page plays.
+fn youtube_video(address: &WebAddress) -> Option<String> {
+    let host = address.host()?;
+    let youtube = host == "youtube.com" || host.ends_with(".youtube.com");
+    (youtube && address.path() == "/watch")
+        .then(|| address.query_value("v"))
+        .flatten()
 }
 
 /// An extension's own page (its window: a passkey prompt...).
@@ -216,6 +244,39 @@ mod tests {
         b.show_panes(&[(t2, Viewport::default())]);
         assert!(take_calls(&mut b).contains(&Call::Open(t2.get(), "https://b.com/".into())));
         assert!(!b.waking());
+    }
+
+    #[test]
+    fn a_video_put_to_sleep_starts_again_where_it_was() {
+        let mut b = browser();
+        let t1 = b.open_tab(None).unwrap();
+        let t2 = b.open_tab(None).unwrap();
+        let t3 = b.open_tab(None).unwrap();
+        finish(&mut b, t1, "https://a.com/");
+        finish(&mut b, t2, "https://www.youtube.com/watch?v=abc&t=10s");
+        finish(&mut b, t3, "https://www.youtube.com/watch?v=xyz");
+        b.activate(t1);
+        let at = |s: &str| WebAddress::parse(s).unwrap();
+        b.media_position(t2, at("https://www.youtube.com/watch?v=abc"), 754);
+        // Another video than the one shown now: not applied.
+        b.media_position(t3, at("https://www.youtube.com/watch?v=old"), 30);
+        b.discard_idle(1_000, 60, &[]);
+        b.discard_idle(1_100, 60, &[]);
+        assert_eq!(
+            b.session().tab(t2).unwrap().address().unwrap().as_str(),
+            "https://www.youtube.com/watch?v=abc&t=754s"
+        );
+        assert_eq!(b.session().tab(t2).unwrap().history().len(), 1);
+        assert_eq!(
+            b.session().tab(t3).unwrap().address().unwrap().as_str(),
+            "https://www.youtube.com/watch?v=xyz"
+        );
+        take_calls(&mut b);
+        b.activate(t2);
+        assert!(take_calls(&mut b).contains(&Call::Open(
+            t2.get(),
+            "https://www.youtube.com/watch?v=abc&t=754s".into()
+        )));
     }
 
     #[test]

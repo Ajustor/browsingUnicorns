@@ -166,6 +166,13 @@ impl Tab {
         self.discarded = true;
     }
 
+    /// [`Self::discard`], to load again at `address`: the same page, where
+    /// it was (a video's time).
+    pub fn discard_at(&mut self, address: WebAddress) {
+        self.history.replace_current(address);
+        self.discard();
+    }
+
     /// Wakes the tab: its page loads again, in a new view.
     pub fn wake(&mut self) {
         self.discarded = false;

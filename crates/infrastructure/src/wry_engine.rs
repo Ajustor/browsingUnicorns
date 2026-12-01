@@ -707,6 +707,7 @@ impl WryEngine {
             credentials: !self.files.private && self.device.borrow().save_passwords,
             // WebView2 tells it itself (GotFocus).
             focus: !cfg!(windows),
+            media: true,
         };
         self.page_scripts = page_scripts(&sources);
         for (tab, view) in &self.views {

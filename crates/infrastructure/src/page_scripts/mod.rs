@@ -22,6 +22,7 @@ use crate::user_scripts::read_code;
 
 pub mod credentials;
 pub mod focus;
+pub mod media;
 
 const RUNTIME: &str = include_str!("runtime.js");
 
@@ -67,6 +68,9 @@ pub struct Sources<'a> {
     /// Add the script that says when a page gets the keyboard (where the
     /// web view doesn't tell).
     pub focus: bool,
+    /// Add the script that says where a YouTube video is (a tab put to
+    /// sleep starts it again there).
+    pub media: bool,
 }
 
 /// A JavaScript expression, true in the extensions' own pages wherever
@@ -168,6 +172,9 @@ pub fn page_scripts(sources: &Sources<'_>) -> Vec<String> {
     }
     if sources.focus {
         out.push(focus::script());
+    }
+    if sources.media {
+        out.push(media::script());
     }
     let enabled: Vec<_> = sources
         .extensions
@@ -331,6 +338,7 @@ mod tests {
             blocker: false,
             credentials: false,
             focus: false,
+            media: false,
         };
         let scripts = page_scripts(&sources(true));
         // `node --check` them: BU_DUMP_PAGE_SCRIPTS=<dir> cargo test …
@@ -370,6 +378,7 @@ mod tests {
             blocker: true,
             credentials: false,
             focus: false,
+            media: false,
             ..sources(false)
         });
         assert_eq!(with_blocker.len(), 2);
@@ -418,6 +427,7 @@ mod tests {
             blocker: true,
             credentials: true,
             focus: false,
+            media: false,
         });
         assert_eq!(scripts.len(), 2);
         let guard = format!("{MARKER}if (!{IN_EXTENSION_PAGE}) ");

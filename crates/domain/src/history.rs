@@ -33,6 +33,15 @@ impl History {
         self.entries.is_empty()
     }
 
+    /// The current page is now `address` (the same page, put otherwise),
+    /// no new entry.
+    pub fn replace_current(&mut self, address: WebAddress) {
+        match self.entries.get_mut(self.cursor) {
+            Some(current) => *current = address,
+            None => self.observe(address),
+        }
+    }
+
     /// Forgets all but the current page (it is loaded again in a new
     /// view, which has nothing before nor after it).
     pub fn keep_current(&mut self) {

@@ -70,6 +70,34 @@ impl WebAddress {
         self.0.host_str()
     }
 
+    pub fn path(&self) -> &str {
+        self.0.path()
+    }
+
+    /// The value of the query parameter `key`, if any.
+    pub fn query_value(&self, key: &str) -> Option<String> {
+        self.0
+            .query_pairs()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.into_owned())
+    }
+
+    /// This address with its query parameter `key` set to `value` (in
+    /// place of the ones it had).
+    pub fn with_query_value(&self, key: &str, value: &str) -> Self {
+        let mut url = self.0.clone();
+        let kept: Vec<(String, String)> = url
+            .query_pairs()
+            .filter(|(k, _)| k != key)
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        url.query_pairs_mut()
+            .clear()
+            .extend_pairs(kept)
+            .append_pair(key, value);
+        Self(url)
+    }
+
     pub fn is_secure(&self) -> bool {
         self.0.scheme() == "https"
     }

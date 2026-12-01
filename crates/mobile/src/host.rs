@@ -149,6 +149,7 @@ impl HostEngine {
             blocker: false,
             credentials: self.credentials,
             focus: false,
+            media: false,
         });
         self.host.set_page_scripts(scripts);
     }

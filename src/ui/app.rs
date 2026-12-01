@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use application::Browser;
 use application::ports::{EngineEvent, PageSource, Viewport, WebEngine as _};
-use domain::{GroupId, TabId};
+use domain::{GroupId, TabId, WebAddress};
 use egui::{CentralPanel, Frame, ViewportCommand};
 use infrastructure::{PrivateDataDir, WryEngine};
 use updater::ExitAction;
@@ -384,6 +384,16 @@ impl BrowserApp {
                         'f' => Command::OpenFind,
                         _ => Command::Print,
                     });
+                    continue;
+                }
+                // Where a YouTube video is: a tab put to sleep starts it
+                // again there.
+                if let Some((url, seconds)) = infrastructure::page_scripts::media::position(body) {
+                    if let PageSource::Tab(tab) = from
+                        && let Ok(address) = WebAddress::parse(&url)
+                    {
+                        self.browser.media_position(*tab, address, seconds);
+                    }
                     continue;
                 }
                 // A page got the keyboard (WebKit, where the web view
