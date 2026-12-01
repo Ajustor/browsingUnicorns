@@ -4,6 +4,16 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.34.2] - 2026-12-01
+
+### Corrigé
+
+- Une vidéo YouTube dont l'onglet est mis en veille reprend là où elle en
+  était quand on y revient, au lieu de repartir du début.
+- Windows : l'icône de l'application épinglée à la barre des tâches ne
+  disparaît plus après une mise à jour. Une épingle déjà sans icône se
+  répare en la désépinglant puis en la réépinglant.
+
 ## [0.34.1] - 2026-11-30
 
 ### Corrigé
