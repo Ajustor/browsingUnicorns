@@ -239,7 +239,7 @@ pub enum EngineEvent {
     },
     /// `tab`'s page (at `host`) asks to use `kind`: the presentation asks
     /// the user, then [`WebEngine::answer_permission`] with `id`. Only where
-    /// the web view doesn't ask itself (WebKitGTK).
+    /// the web view doesn't ask itself (WebKitGTK; WebView2's notifications).
     PermissionRequested {
         id: u64,
         tab: TabId,

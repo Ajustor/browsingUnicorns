@@ -91,6 +91,9 @@ pub struct WryEngine {
     /// What pages asked to use, waiting for the user (WebKitGTK).
     #[cfg(target_os = "linux")]
     permissions: Rc<std::cell::RefCell<Permissions>>,
+    /// The notifications pages asked for, waiting for the user (WebView2).
+    #[cfg(windows)]
+    permissions: Rc<std::cell::RefCell<crate::webview2_permissions::Permissions>>,
     events: Sender<EngineEvent>,
     waker: Waker,
     /// Where the web views keep cookies, cache and storage.
@@ -440,7 +443,7 @@ impl WryEngine {
             shown: None,
             viewport: Viewport::default(),
             panes: Vec::new(),
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             permissions: Rc::default(),
             events,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -1141,6 +1144,16 @@ impl WebEngine for WryEngine {
             let (permissions, emit) = (self.permissions.clone(), on_crash.clone());
             let _handler = permission_requests(&view, tab, permissions, emit);
         }
+        // Notifications: WebView2 refuses them unless the browser answers.
+        #[cfg(windows)]
+        if let Err(e) = crate::webview2_permissions::attach(
+            &view,
+            tab,
+            self.permissions.clone(),
+            on_crash.clone(),
+        ) {
+            log::warn!("permissions of tab {tab}: {e}");
+        }
         // The page dying (Linux: WebKitGTK's web process), but when the
         // browser ended it itself.
         #[cfg(target_os = "linux")]
@@ -1495,7 +1508,7 @@ impl WebEngine for WryEngine {
         true
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     fn answer_permission(&mut self, id: u64, allow: bool) {
         self.permissions.borrow_mut().answer(id, allow);
     }

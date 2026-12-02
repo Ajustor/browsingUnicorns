@@ -1,5 +1,6 @@
 //! What pages ask to use (camera, microphone, location...), where the web
-//! view doesn't ask the user itself (WebKitGTK): a bar under the toolbar,
+//! view doesn't ask the user itself (WebKitGTK; notifications under
+//! WebView2): a bar under the toolbar,
 //! for the tab shown.
 
 use application::ports::PermissionKind;

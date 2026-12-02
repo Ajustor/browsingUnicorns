@@ -80,7 +80,8 @@ pub struct BrowserApp {
     /// A page said it got the keyboard (its script, where the web view
     /// doesn't tell): menus close as for a click in it.
     page_focused: bool,
-    /// What pages asked to use, waiting for the user (WebKitGTK).
+    /// What pages asked to use, waiting for the user (WebKitGTK, WebView2's
+    /// notifications).
     permission_asks: Vec<super::permissions::Ask>,
     find_bar: super::find_bar::FindBar,
     close_requested: bool,

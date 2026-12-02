@@ -4,6 +4,15 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+### Corrigé
+
+- Windows : les sites peuvent de nouveau envoyer des notifications. WebView2
+  les refusait sans rien dire ; le bandeau d'autorisation (déjà présent sous
+  Linux) demande maintenant, et la réponse vaut pour le site jusqu'à la
+  fermeture.
+
 ## [0.34.2] - 2026-12-01
 
 ### Corrigé
