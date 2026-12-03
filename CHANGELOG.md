@@ -6,8 +6,21 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 
 ## [Unreleased]
 
+### Ajouté
+
+- L'AppImage (et l'app macOS) ajoute la commande `browsingUnicorns` au `PATH` à chaque
+  lancement : un lien dans `~/.local/bin` (ou `/usr/local/bin` sur macOS),
+  ajouté au fichier de démarrage du shell (bash, zsh, fish) s'il le faut.
+- `install.sh` ajoute lui-même `~/.local/bin` au `PATH` (bash, zsh, fish) au
+  lieu d'afficher la ligne à copier ; `NO_MODIFY_PATH=1` s'en passe.
+
 ### Corrigé
 
+- Linux : l'AppImage et le binaire seul démarrent de nouveau. Compilés sur la
+  dernière Ubuntu, ils exigeaient une glibc trop récente (« version
+  `GLIBC_2.43' not found ») ; ils le sont maintenant sur Ubuntu 22.04 et
+  tournent sur toute distribution avec la glibc 2.35 ou plus récente (Ubuntu
+  22.04+, Debian 12+, Fedora 36+…). La release vérifie ce plafond.
 - Windows : les sites peuvent de nouveau envoyer des notifications. WebView2
   les refusait sans rien dire ; le bandeau d'autorisation (déjà présent sous
   Linux) demande maintenant, et la réponse vaut pour le site jusqu'à la

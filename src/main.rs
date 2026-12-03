@@ -11,6 +11,7 @@
 #![windows_subsystem = "windows"]
 
 mod bootstrap;
+mod cli_link;
 mod ui;
 
 use updater::AppInfo;
@@ -30,6 +31,8 @@ fn main() -> eframe::Result<()> {
     if bootstrap::hand_over(&args) {
         return Ok(());
     }
+    // The .app / AppImage puts `browsingUnicorns` on the PATH.
+    cli_link::install_in_background();
     // Before the window: every message follows it.
     ui::apply_language(ui::device_language());
     let mut viewport = egui::ViewportBuilder::default()
