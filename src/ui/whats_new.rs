@@ -69,6 +69,9 @@ pub fn parse(markdown: &str) -> Vec<Release> {
             sections: sections(&lines),
         });
     }
+    // An "Unreleased" section is not a version anyone can download (as in
+    // scripts/changelog.py).
+    releases.retain(|r| r.version.starts_with(|c: char| c.is_ascii_digit()));
     releases
 }
 
