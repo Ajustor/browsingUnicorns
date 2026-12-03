@@ -224,6 +224,9 @@ python scripts/draw-icon.py assets/icon.png 256
 
 Comme storingUnicorns :
 
+*(Les binaires Linux sont compilés dans un conteneur Ubuntu 22.04 : ils demandent
+la glibc 2.35 ou plus récente, ce que `scripts/check-linked-libs.sh` vérifie.)*
+
 1. Monter `version` dans `Cargo.toml` et ajouter sa section
    `## [X.Y.Z] - date` dans `CHANGELOG.md`.
 2. Pousser un tag `vX.Y.Z` : `.github/workflows/release.yml` vérifie que le tag
