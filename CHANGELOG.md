@@ -4,7 +4,7 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
-## [Unreleased]
+## [0.36.0] - 2026-12-06
 
 ### Ajouté
 
