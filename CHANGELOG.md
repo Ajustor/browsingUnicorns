@@ -4,6 +4,14 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.35.1] - 2026-12-06
+
+### Corrigé
+
+- Linux : l'app démarre de nouveau sous Wayland. La fenêtre s'ouvre via
+  XWayland (la vue web ne s'attache qu'à une fenêtre X11) au lieu de
+  s'arrêter sur « could not open the first tab ».
+
 ## [0.35.0] - 2026-12-03
 
 ### Ajouté
