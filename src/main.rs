@@ -80,19 +80,11 @@ fn main() -> eframe::Result<()> {
     if let Some([x, y, w, h]) = args.geometry {
         viewport = viewport.with_position([x, y]).with_inner_size([w, h]);
     }
-    let mut options = eframe::NativeOptions {
+    let options = eframe::NativeOptions {
         viewport,
+        event_loop_builder: x11_event_loop(x11),
         ..Default::default()
     };
-    #[cfg(target_os = "linux")]
-    if x11 {
-        options.event_loop_builder = Some(Box::new(|builder| {
-            use winit::platform::x11::EventLoopBuilderExtX11;
-            builder.with_x11();
-        }));
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = x11;
     // A relaunch (an update, a DRM reset) opens the same profile.
     let relaunch_args: Vec<String> = args
         .profile
@@ -205,6 +197,22 @@ fn use_x11() -> bool {
         unsafe { std::env::set_var("GDK_BACKEND", "x11") };
     }
     true
+}
+
+/// The window on X11 (see [`use_x11`]); `None`: winit's own choice.
+#[cfg(target_os = "linux")]
+fn x11_event_loop(x11: bool) -> Option<eframe::EventLoopBuilderHook> {
+    x11.then(|| -> eframe::EventLoopBuilderHook {
+        Box::new(|builder| {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            builder.with_x11();
+        })
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn x11_event_loop(_x11: bool) -> Option<eframe::EventLoopBuilderHook> {
+    None
 }
 
 fn window_icon() -> egui::IconData {
