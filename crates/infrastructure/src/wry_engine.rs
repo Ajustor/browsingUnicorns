@@ -426,6 +426,9 @@ impl WryEngine {
         #[cfg(target_os = "linux")]
         if let Err(e) = gtk::init() {
             log::error!("GTK initialisation failed: {e}");
+        } else {
+            // The pages' `prefers-color-scheme` follows the desktop.
+            crate::system_theme::follow();
         }
         let server = builtin_extensions().then(|| {
             ExtensionServer::new(

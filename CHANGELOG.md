@@ -31,6 +31,14 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 
 ### Corrigé
 
+- Linux : les sites suivent de nouveau le mode sombre du bureau
+  (`prefers-color-scheme`). WebKitGTK ne lisait que le thème GTK, que le mode
+  sombre de GNOME et KDE ne change plus ; le réglage du bureau (portail XDG
+  `color-scheme`) est maintenant lu et suivi quand il change. Les panneaux du
+  navigateur suivent eux aussi le bureau (X11 ne le leur disait pas).
+- Android : les sites ne sont plus toujours en thème sombre. La WebView lisait
+  le thème de l'app, sombre ; elle suit maintenant le mode clair ou sombre
+  d'Android.
 - Linux : une fenêtre ouverte depuis l'AppImage (onglet détaché, fenêtre
   privée) relance l'AppImage elle-même, et ne perd plus ses fichiers quand la
   première fenêtre se ferme.

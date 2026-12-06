@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window theme before Compose draws (status bar, splash). Its
+         isLightTheme is what the pages read as prefers-color-scheme
+         (WebView, apps targeting Android 13+): the system's light mode. -->
+    <style name="Theme.BrowsingUnicorns" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:isLightTheme">true</item>
+    </style>
+</resources>

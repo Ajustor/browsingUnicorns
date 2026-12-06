@@ -193,13 +193,9 @@ mod imp {
         if write_if_changed(&path, entry.as_bytes())? {
             use std::os::unix::fs::PermissionsExt as _;
             // Some desktops only trust an executable entry.
+            // (Menus watch the folder: no cache to update, the entries
+            // declare no file types.)
             let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
-            // Menus that cache their entries look again.
-            let _ = std::process::Command::new("update-desktop-database")
-                .arg(dir)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn();
         }
         Ok(())
     }

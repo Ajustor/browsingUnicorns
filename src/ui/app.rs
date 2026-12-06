@@ -565,6 +565,22 @@ impl BrowserApp {
     }
 }
 
+/// The panels in the desktop's colors where the window is not told them
+/// (X11): as read for the pages (see `infrastructure::system_theme`).
+fn follow_desktop_colors(ctx: &egui::Context) {
+    let Some(dark) = infrastructure::system_theme::dark() else {
+        return;
+    };
+    let theme = if dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    };
+    if ctx.options(|o| o.fallback_theme) != theme {
+        ctx.options_mut(|o| o.fallback_theme = theme);
+    }
+}
+
 /// Where egui keeps the open right-click menu (`egui::menu`'s
 /// `CONTEXT_MENU_ID_STR`, private to it).
 const CONTEXT_MENU_ID: &str = "__egui::context_menu";
@@ -578,6 +594,7 @@ fn close_context_menu(ctx: &egui::Context) {
 impl eframe::App for BrowserApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.browser.engine_mut().pump();
+        follow_desktop_colors(ctx);
         self.drain_engine_events();
         self.open_handed_over(ctx);
         if self.downloads.running() > 0 {
