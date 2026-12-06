@@ -24,6 +24,8 @@ pub static APP: AppInfo = AppInfo {
 };
 
 fn main() -> eframe::Result<()> {
+    // First, while the process has a single thread (the environment changes).
+    let x11 = use_x11();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     updater::cleanup_stale_staging(&APP);
 
@@ -54,10 +56,19 @@ fn main() -> eframe::Result<()> {
     if let Some([x, y, w, h]) = args.geometry {
         viewport = viewport.with_position([x, y]).with_inner_size([w, h]);
     }
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport,
         ..Default::default()
     };
+    #[cfg(target_os = "linux")]
+    if x11 {
+        options.event_loop_builder = Some(Box::new(|builder| {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            builder.with_x11();
+        }));
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = x11;
     // A relaunch (an update, a DRM reset) opens the same profile.
     let relaunch_args: Vec<String> = args
         .profile
@@ -145,6 +156,20 @@ fn parse_geometry(text: &str) -> Option<[f32; 4]> {
 }
 
 /// Title bar and taskbar icon (the .exe's own icon comes from build.rs).
+/// Linux: the web view (WebKitGTK through wry) attaches only to an X11
+/// window, so under Wayland the window opens on XWayland and GTK follows.
+/// Without an X server (no `DISPLAY`), it stays on the default.
+fn use_x11() -> bool {
+    if !cfg!(target_os = "linux") || std::env::var_os("DISPLAY").is_none() {
+        return false;
+    }
+    if std::env::var_os("GDK_BACKEND").is_none() {
+        // SAFETY: called first thing in `main`, before any other thread.
+        unsafe { std::env::set_var("GDK_BACKEND", "x11") };
+    }
+    true
+}
+
 fn window_icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
         .expect("assets/icon.png is a valid PNG")

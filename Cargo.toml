@@ -50,6 +50,9 @@ sys-locale = "0.3"
 # (already in the tree, through the web view).
 [target.'cfg(target_os = "linux")'.dependencies]
 glib-sys = "0.18"
+# The window opened on X11 (XWayland under Wayland): the web view attaches
+# only to an X11 window. Same version as eframe's.
+winit = { version = "0.30", default-features = false, features = ["x11"] }
 
 [dev-dependencies]
 tempfile = "3"
