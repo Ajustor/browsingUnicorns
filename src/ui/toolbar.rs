@@ -28,6 +28,7 @@ pub fn show(
     downloads: Option<(&str, bool)>,
     zoom: Option<u32>,
     update: &updater::UpdateState,
+    install: Option<bool>,
     commands: &mut Vec<Command>,
 ) {
     let history = active.map(Tab::history);
@@ -162,6 +163,20 @@ pub fn show(
             };
             if button(ui, star.size(16.0), tip, address.is_some()) {
                 commands.push(Command::ToggleBookmark);
+            }
+            // A Progressive Web App: installed as an application from here
+            // (any other site, from the Apps view).
+            if install == Some(true)
+                && button(
+                    ui,
+                    RichText::new(icon::APP_WINDOW)
+                        .size(16.0)
+                        .color(super::theme::CYAN),
+                    i18n::apps::install_pwa(),
+                    true,
+                )
+            {
+                commands.push(Command::OfferInstallApp);
             }
             omnibox.show(ui, address.map(|a| a.as_str()), commands);
         });

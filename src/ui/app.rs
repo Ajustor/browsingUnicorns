@@ -92,6 +92,8 @@ pub struct BrowserApp {
     /// Wakes the window when GTK has work (`None` inside: couldn't start).
     #[cfg(target_os = "linux")]
     gtk_wake: std::cell::OnceCell<Option<super::gtk_wake::GtkWake>>,
+    /// The installed applications; the one this window is, if any.
+    webapps: super::webapps::WebAppsUi,
     /// A private window's web view data. Last: dropped (deleted) after the
     /// web views.
     private_data: Option<PrivateDataDir>,
@@ -131,6 +133,7 @@ impl BrowserApp {
         default_browser: super::default_browser::DefaultBrowser,
         drm: Option<infrastructure::DrmReset>,
         favicons_dir: Option<std::path::PathBuf>,
+        webapps: super::webapps::WebAppsUi,
     ) -> Self {
         let AddOns {
             extensions,
@@ -183,6 +186,7 @@ impl BrowserApp {
             relaunch: false,
             #[cfg(target_os = "linux")]
             gtk_wake: std::cell::OnceCell::new(),
+            webapps,
             private_data,
         };
         app.offer_release_notes();
@@ -193,7 +197,11 @@ impl BrowserApp {
     /// first start: nothing was seen before, nothing changed then).
     fn offer_release_notes(&mut self) {
         let seen = &self.browser.settings().device.seen_release;
-        if !self.is_private() && !seen.is_empty() && seen != env!("CARGO_PKG_VERSION") {
+        if !self.is_private()
+            && self.webapps.app.is_none()
+            && !seen.is_empty()
+            && seen != env!("CARGO_PKG_VERSION")
+        {
             self.library.open = Some(LibraryView::WhatsNew);
         }
     }
@@ -367,6 +375,12 @@ impl BrowserApp {
     fn drain_engine_events(&mut self) {
         while let Ok(event) = self.events.try_recv() {
             if let EngineEvent::PageMessage { from, url, body } = &event {
+                // What a page offers to be installed as an application.
+                if let PageSource::Tab(tab) = from
+                    && self.webapps.page_message(*tab, body)
+                {
+                    continue;
+                }
                 // The password manager's page script: a sign-in was sent
                 // (in the top frame: only its script there has the token).
                 if infrastructure::page_scripts::credentials::is_report(body) {
@@ -417,6 +431,17 @@ impl BrowserApp {
                 continue;
             }
             if self.downloads.handle(&event) {
+                continue;
+            }
+            // An application's window: its pages open in another of its
+            // windows, the rest in the browser.
+            if let EngineEvent::NewTabRequested { address, .. } = &event
+                && self.webapps.app.is_some()
+            {
+                let r = self.webapps.new_window(address);
+                if let Err(e) = r {
+                    self.report(e);
+                }
                 continue;
             }
             // A store's "Add to Chrome": installed here, followed in the
@@ -509,6 +534,18 @@ impl BrowserApp {
             return;
         }
         self.window_title_parts = Some(parts);
+        // An application's window: its page's title, else its name.
+        if let Some(app) = &self.webapps.app {
+            let title = match self.browser.session().active() {
+                Some(tab) if !tab.display_title().is_empty() => tab.display_title().to_owned(),
+                _ => app.name.clone(),
+            };
+            if title != self.window_title {
+                ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+                self.window_title = title;
+            }
+            return;
+        }
         let app = if self.profiles.several() {
             format!("{APP_NAME} ({})", self.profiles.current().name)
         } else {
@@ -528,6 +565,22 @@ impl BrowserApp {
     }
 }
 
+/// The panels in the desktop's colors where the window is not told them
+/// (X11): as read for the pages (see `infrastructure::system_theme`).
+fn follow_desktop_colors(ctx: &egui::Context) {
+    let Some(dark) = infrastructure::system_theme::dark() else {
+        return;
+    };
+    let theme = if dark {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    };
+    if ctx.options(|o| o.fallback_theme) != theme {
+        ctx.options_mut(|o| o.fallback_theme = theme);
+    }
+}
+
 /// Where egui keeps the open right-click menu (`egui::menu`'s
 /// `CONTEXT_MENU_ID_STR`, private to it).
 const CONTEXT_MENU_ID: &str = "__egui::context_menu";
@@ -541,6 +594,7 @@ fn close_context_menu(ctx: &egui::Context) {
 impl eframe::App for BrowserApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.browser.engine_mut().pump();
+        follow_desktop_colors(ctx);
         self.drain_engine_events();
         self.open_handed_over(ctx);
         if self.downloads.running() > 0 {
@@ -592,7 +646,9 @@ impl eframe::App for BrowserApp {
                 ctx.send_viewport_cmd(command);
             }
         }
-        if !fullscreen {
+        if !fullscreen && self.webapps.app.is_some() {
+            self.show_app_chrome(ctx, &mut commands);
+        } else if !fullscreen {
             self.front_popup_window();
             self.show_chrome(ctx, &mut commands);
         }
@@ -619,7 +675,7 @@ impl eframe::App for BrowserApp {
                 let rect = ui.max_rect();
                 let ppp = ctx.pixels_per_point();
                 self.browser.set_viewport(page_viewport(rect, ppp));
-                if self.updates.window_open() {
+                if self.updates.window_open() || self.webapps.dialog_open() {
                     // The update's window is over them: their native views
                     // would cover it.
                     self.browser.engine_mut().show(None);
@@ -657,8 +713,19 @@ impl eframe::App for BrowserApp {
         }
 
         self.updates.window(ctx, &mut commands);
+        if let Some(notice) = self.webapps.dialog(ctx) {
+            self.notice = Some(notice);
+        }
+        self.webapps.forget_closed(self.browser.session());
         for command in commands {
-            self.run(command);
+            // An application's window has no tabs to open, no side panel.
+            let command = match &self.webapps.app {
+                Some(app) => super::webapps::in_app(app, command),
+                None => Some(command),
+            };
+            if let Some(command) = command {
+                self.run(command);
+            }
         }
         self.place_popup(ctx);
         super::window_frame::resize_edges(ctx);

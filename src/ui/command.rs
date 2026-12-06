@@ -160,6 +160,15 @@ pub enum Command {
         username: String,
         never: bool,
     },
+    /// Opens the window that installs the active site as an application.
+    OfferInstallApp,
+    /// Opens an installed application in its window.
+    OpenApp(domain::WebAppId),
+    /// Removes an installed application (its window closes when it is
+    /// this one).
+    UninstallApp(domain::WebAppId),
+    /// Opens an address in the browser's window (from an application's).
+    OpenInBrowser(WebAddress),
     /// Opens an extension's popup under `anchor` (its button), or
     /// closes it.
     ToggleExtensionPopup {

@@ -426,6 +426,9 @@ impl WryEngine {
         #[cfg(target_os = "linux")]
         if let Err(e) = gtk::init() {
             log::error!("GTK initialisation failed: {e}");
+        } else {
+            // The pages' `prefers-color-scheme` follows the desktop.
+            crate::system_theme::follow();
         }
         let server = builtin_extensions().then(|| {
             ExtensionServer::new(
@@ -711,6 +714,8 @@ impl WryEngine {
             // WebView2 tells it itself (GotFocus).
             focus: !cfg!(windows),
             media: true,
+            // Nothing is installed from a private window.
+            webapp: !self.files.private,
         };
         self.page_scripts = page_scripts(&sources);
         for (tab, view) in &self.views {

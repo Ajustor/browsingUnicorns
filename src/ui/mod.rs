@@ -38,6 +38,7 @@ pub mod theme;
 mod toolbar;
 mod updates;
 mod user_scripts;
+mod webapps;
 mod whats_new;
 mod window_frame;
 
@@ -50,6 +51,7 @@ pub use profiles::ProfilesRunner;
 pub use sync::SyncRunner;
 pub use updates::Updates;
 pub use user_scripts::UserScriptsRunner;
+pub use webapps::WebAppsUi;
 
 pub use app::{AddOns, BrowserApp, ExitSlot};
 

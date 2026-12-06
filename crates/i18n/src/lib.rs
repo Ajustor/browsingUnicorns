@@ -222,6 +222,7 @@ macro_rules! message {
 
 // Desktop interface (src/ui), one module per area.
 pub mod about;
+pub mod apps;
 pub mod bookmarks;
 pub mod common;
 pub mod default_browser;

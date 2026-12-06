@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use application::ports::{Repository, RepositoryError};
 use domain::{
     Bookmarks, BrowsingHistory, Extension, ExtensionId, Extensions, GroupColor, SavedGroup,
-    SavedSplit, SessionSnapshot, WebAddress,
+    SavedSplit, SessionSnapshot, WebAddress, WebApp, WebAppId, WebApps,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -239,6 +239,64 @@ struct ExtensionDto {
     popup: Option<String>,
     #[serde(default)]
     options: Option<String>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct WebAppsFile {
+    apps: Vec<WebAppDto>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WebAppDto {
+    id: String,
+    name: String,
+    start: String,
+    scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    theme_color: Option<String>,
+}
+
+impl Repository<WebApps> for JsonRepository {
+    fn load(&self) -> Result<WebApps, RepositoryError> {
+        let file: WebAppsFile = self.load_file()?;
+        Ok(WebApps::from_items(
+            file.apps
+                .into_iter()
+                .filter_map(|a| {
+                    let app = WebApp {
+                        id: WebAppId::parse(&a.id)?,
+                        name: a.name,
+                        start: parse(&a.start)?,
+                        scope: parse(&a.scope)?,
+                        theme_color: a.theme_color.as_deref().and_then(domain::parse_hex_color),
+                    };
+                    Some(app)
+                })
+                .collect(),
+        ))
+    }
+
+    fn save(&self, apps: &WebApps) -> Result<(), RepositoryError> {
+        self.save_file(&WebAppsFile {
+            apps: apps
+                .items()
+                .iter()
+                .map(|a| WebAppDto {
+                    id: a.id.to_string(),
+                    name: a.name.clone(),
+                    start: a.start.to_string(),
+                    scope: a.scope.to_string(),
+                    theme_color: a
+                        .theme_color
+                        .map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}")),
+                })
+                .collect(),
+        })
+    }
+
+    fn set_aside(&self) -> Result<(), RepositoryError> {
+        self.set_aside_file()
+    }
 }
 
 impl Repository<Extensions> for JsonRepository {

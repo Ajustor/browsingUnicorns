@@ -4,6 +4,45 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+### Ajouté
+
+- Installer un site comme application (ordinateur). Sur une application web
+  progressive (un site avec un manifeste), un bouton cyan apparaît à côté de
+  l'étoile ; tout autre site s'installe depuis la nouvelle vue *Applications*
+  du panneau de droite, qui liste aussi celles installées (ouvrir,
+  désinstaller). Le nom se choisit avant l'installation ; l'icône, la couleur,
+  la page de départ et le périmètre viennent du manifeste, sinon de la page.
+- Une application s'ouvre dans sa propre fenêtre, sans onglets ni barre
+  d'adresse : une barre de titre fine à sa couleur (icône pour revenir à sa
+  page de départ, précédent, recharger, titre, menu : ouvrir dans le
+  navigateur, copier l'adresse, rechercher, imprimer, désinstaller). Elle
+  partage les cookies du profil : on y reste connecté comme dans le
+  navigateur. Ses liens vers un autre site s'ouvrent dans le navigateur ;
+  hors de son périmètre, la barre le dit et propose d'ouvrir la page dans le
+  navigateur.
+- Chaque application a son lanceur dans le menu du système, avec son icône :
+  un fichier `.desktop` sur Linux (fenêtres regroupées sous son icône), un
+  raccourci dans le menu Démarrer sur Windows (avec son propre
+  AppUserModelID pour la barre des tâches), une app dans `~/Applications` sur
+  macOS. `browsingUnicorns --profile <id> --app <id>` l'ouvre ; les lanceurs
+  sont réécrits si le navigateur a changé de place (AppImage déplacée).
+
+### Corrigé
+
+- Linux : les sites suivent de nouveau le mode sombre du bureau
+  (`prefers-color-scheme`). WebKitGTK ne lisait que le thème GTK, que le mode
+  sombre de GNOME et KDE ne change plus ; le réglage du bureau (portail XDG
+  `color-scheme`) est maintenant lu et suivi quand il change. Les panneaux du
+  navigateur suivent eux aussi le bureau (X11 ne le leur disait pas).
+- Android : les sites ne sont plus toujours en thème sombre. La WebView lisait
+  le thème de l'app, sombre ; elle suit maintenant le mode clair ou sombre
+  d'Android.
+- Linux : une fenêtre ouverte depuis l'AppImage (onglet détaché, fenêtre
+  privée) relance l'AppImage elle-même, et ne perd plus ses fichiers quand la
+  première fenêtre se ferme.
+
 ## [0.35.1] - 2026-12-06
 
 ### Corrigé

@@ -6,6 +6,11 @@ messages! {
     /// A change refused in a private window (saving, installing).
     fn not_in_private_window() { en: "Not available in a private window.", fr: "Indisponible dans une fenêtre privée." }
 
+    // Sites installed as applications.
+
+    /// None of the site's icons could be read, nor the browser's own.
+    fn app_icon_unreadable() { en: "no icon of the site could be read", fr: "aucune icône du site n’a pu être lue" }
+
     // Saved passwords.
 
     /// The saved passwords' file could not be opened (another Windows user's).

@@ -274,7 +274,13 @@ pub(super) fn drag_window_by(ui: &egui::Ui, rect: egui::Rect) {
 /// Close, maximize or restore, minimize (right to left), as tall as the
 /// strip.
 pub(super) fn window_buttons(ui: &mut egui::Ui) {
+    window_buttons_in(ui, Color32::WHITE);
+}
+
+/// [`window_buttons`] drawn in `ink` (an application's bar, light or dark).
+pub(super) fn window_buttons_in(ui: &mut egui::Ui, ink: Color32) {
     let ctx = ui.ctx().clone();
+    let dark_ink = ink.r() < 128;
     let maximized = ctx.input(|i| i.viewport().maximized == Some(true));
     ui.spacing_mut().item_spacing.x = 0.0;
     let height = ui.available_height().max(30.0);
@@ -285,6 +291,8 @@ pub(super) fn window_buttons(ui: &mut egui::Ui) {
         if response.hovered() {
             let fill = if danger {
                 Color32::from_rgb(0xc4, 0x2b, 0x1c)
+            } else if dark_ink {
+                Color32::from_black_alpha(30)
             } else {
                 Color32::from_white_alpha(36)
             };
@@ -295,7 +303,11 @@ pub(super) fn window_buttons(ui: &mut egui::Ui) {
             egui::Align2::CENTER_CENTER,
             glyph,
             egui::FontId::proportional(15.0),
-            Color32::WHITE,
+            if danger && response.hovered() {
+                Color32::WHITE
+            } else {
+                ink
+            },
         );
         response.on_hover_text(tip).clicked()
     };

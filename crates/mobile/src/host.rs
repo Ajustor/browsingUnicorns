@@ -150,6 +150,7 @@ impl HostEngine {
             credentials: self.credentials,
             focus: false,
             media: false,
+            webapp: false,
         });
         self.host.set_page_scripts(scripts);
     }

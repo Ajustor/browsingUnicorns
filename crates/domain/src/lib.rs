@@ -24,6 +24,7 @@ mod tab;
 mod tab_group;
 mod tab_search;
 mod visits;
+mod webapps;
 
 pub use address::{AddressError, WebAddress};
 pub use bookmarks::{Bookmark, Bookmarks, Removal};
@@ -50,3 +51,4 @@ pub use tab::{LoadState, Tab, TabId};
 pub use tab_group::{GroupColor, GroupId, TabGroup};
 pub use tab_search::{TabMatch, search_tabs};
 pub use visits::{BrowsingHistory, Timestamp, Visit};
+pub use webapps::{WebApp, WebAppId, WebApps, parse_hex_color};
