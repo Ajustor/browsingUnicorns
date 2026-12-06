@@ -136,6 +136,16 @@ fn launchers_quote_what_they_must() {
     assert_eq!(file_name(" .. "), "App");
 }
 
+/// Where the browser would be: a path of the system's own form (Windows'
+/// shortcuts refuse a path they cannot read).
+fn test_exe() -> std::path::PathBuf {
+    if cfg!(windows) {
+        r"C:\Program Files\browsingUnicorns\browsingUnicorns.exe".into()
+    } else {
+        "/opt/browsingUnicorns".into()
+    }
+}
+
 /// A 300×200 red PNG.
 fn png() -> Vec<u8> {
     let image = image::RgbaImage::from_pixel(300, 200, image::Rgba([255, 0, 0, 255]));
@@ -152,7 +162,7 @@ fn installed_then_removed() {
     let installer = Installer {
         files: WebAppFiles::new(dir.path().join("profile")),
         launch: Launch {
-            exe: "/opt/browsingUnicorns".into(),
+            exe: test_exe(),
             profile: ProfileId::default_profile(),
         },
         download: Arc::new(move |url: &str| {
@@ -202,7 +212,7 @@ fn without_any_icon_the_fallback_then_an_error() {
     let installer = Installer {
         files: WebAppFiles::new(dir.path()),
         launch: Launch {
-            exe: "/opt/b".into(),
+            exe: test_exe(),
             profile: ProfileId::default_profile(),
         },
         download: Arc::new(|_: &str| Err("offline".into())),

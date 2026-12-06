@@ -297,6 +297,7 @@ mod imp {
         {
             let _ = std::fs::remove_file(old.trim());
         }
+        crate::files::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let args = launch
             .args(&app.id)
             .iter()
@@ -349,23 +350,26 @@ mod imp {
             description: &str,
             app_id: &str,
         ) -> Result<(), String> {
-            let error = |e: windows::core::Error| format!("{}: {e}", lnk.display());
+            let at = |step: &'static str| {
+                move |e: windows::core::Error| format!("{} ({step}): {e}", lnk.display())
+            };
             // Safety: plain COM calls on interfaces created here; the thread
             // may already be initialised (S_FALSE, or another model: the
             // calls still work in-process).
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-                let link: IShellLinkW =
-                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(error)?;
+                let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
+                    .map_err(at("ShellLink"))?;
                 link.SetPath(&HSTRING::from(exe.as_os_str()))
-                    .map_err(error)?;
-                link.SetArguments(&HSTRING::from(args)).map_err(error)?;
+                    .map_err(at("SetPath"))?;
+                link.SetArguments(&HSTRING::from(args))
+                    .map_err(at("SetArguments"))?;
                 link.SetIconLocation(&HSTRING::from(icon.as_os_str()), 0)
-                    .map_err(error)?;
+                    .map_err(at("SetIconLocation"))?;
                 let description: String = description.chars().take(250).collect();
                 link.SetDescription(&HSTRING::from(description))
-                    .map_err(error)?;
-                let store: IPropertyStore = link.cast().map_err(error)?;
+                    .map_err(at("SetDescription"))?;
+                let store: IPropertyStore = link.cast().map_err(at("IPropertyStore"))?;
                 let mut value = PROPVARIANT::default();
                 PropVariantChangeType(
                     &mut value,
@@ -373,12 +377,14 @@ mod imp {
                     PROPVAR_CHANGE_FLAGS(0),
                     VT_LPWSTR,
                 )
-                .map_err(error)?;
-                store.SetValue(&APP_USER_MODEL_ID, &value).map_err(error)?;
-                store.Commit().map_err(error)?;
-                let file: IPersistFile = link.cast().map_err(error)?;
+                .map_err(at("PropVariantChangeType"))?;
+                store
+                    .SetValue(&APP_USER_MODEL_ID, &value)
+                    .map_err(at("AppUserModelID"))?;
+                store.Commit().map_err(at("Commit"))?;
+                let file: IPersistFile = link.cast().map_err(at("IPersistFile"))?;
                 file.Save(&HSTRING::from(lnk.as_os_str()), true)
-                    .map_err(error)?;
+                    .map_err(at("Save"))?;
             }
             Ok(())
         }
