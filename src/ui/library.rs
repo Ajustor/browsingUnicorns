@@ -28,6 +28,7 @@ pub enum LibraryView {
     Bookmarks,
     Sync,
     Extensions,
+    Apps,
     Profiles,
     Settings,
     WhatsNew,
@@ -36,11 +37,12 @@ pub enum LibraryView {
 
 impl LibraryView {
     /// In the order of the bar.
-    const ALL: [LibraryView; 8] = [
+    const ALL: [LibraryView; 9] = [
         LibraryView::History,
         LibraryView::Bookmarks,
         LibraryView::Sync,
         LibraryView::Extensions,
+        LibraryView::Apps,
         LibraryView::Profiles,
         LibraryView::Settings,
         LibraryView::WhatsNew,
@@ -53,6 +55,7 @@ impl LibraryView {
             LibraryView::Bookmarks => icon::STAR,
             LibraryView::Sync => icon::ARROWS_CLOCKWISE,
             LibraryView::Extensions => icon::PUZZLE_PIECE,
+            LibraryView::Apps => icon::APP_WINDOW,
             LibraryView::Profiles => icon::USER_CIRCLE,
             LibraryView::Settings => icon::GEAR_SIX,
             LibraryView::WhatsNew => icon::SPARKLE,
@@ -66,6 +69,7 @@ impl LibraryView {
             LibraryView::Bookmarks => i18n::library::bookmarks_pill(),
             LibraryView::Sync => i18n::library::sync_pill(),
             LibraryView::Extensions => i18n::library::extensions_pill(),
+            LibraryView::Apps => i18n::apps::apps_pill(),
             LibraryView::Profiles => i18n::library::profiles_pill(),
             LibraryView::Settings => i18n::library::settings_pill(),
             LibraryView::WhatsNew => i18n::library::whats_new_pill(),
@@ -79,6 +83,7 @@ impl LibraryView {
             self,
             LibraryView::Sync
                 | LibraryView::Extensions
+                | LibraryView::Apps
                 | LibraryView::Profiles
                 | LibraryView::Settings
         )
@@ -104,6 +109,10 @@ pub struct LibraryData<'a> {
     pub unseen_notes: bool,
     /// An update is there, to install or restart on.
     pub update_waiting: bool,
+    /// The installed applications.
+    pub apps: &'a mut super::webapps::WebAppsUi,
+    /// The tab shown, the one the Apps view installs.
+    pub active: Option<&'a domain::Tab>,
 }
 
 #[derive(Default)]
@@ -153,6 +162,8 @@ impl Library {
             settings,
             unseen_notes,
             update_waiting,
+            apps,
+            active,
         } = data;
         SidePanel::right("library")
             .resizable(true)
@@ -184,6 +195,7 @@ impl Library {
                     LibraryView::Extensions => {
                         scrolled(ui, |ui| self.extensions.show(ui, extensions, commands));
                     }
+                    LibraryView::Apps => scrolled(ui, |ui| apps.library(ui, active, commands)),
                     LibraryView::Profiles => {
                         scrolled(ui, |ui| self.profiles.show(ui, profiles, commands));
                     }

@@ -23,6 +23,7 @@ use crate::user_scripts::read_code;
 pub mod credentials;
 pub mod focus;
 pub mod media;
+pub mod webapp;
 
 const RUNTIME: &str = include_str!("runtime.js");
 
@@ -71,6 +72,9 @@ pub struct Sources<'a> {
     /// Add the script that says where a YouTube video is (a tab put to
     /// sleep starts it again there).
     pub media: bool,
+    /// Add the script that says what a page offers to be installed as an
+    /// application (its web app manifest).
+    pub webapp: bool,
 }
 
 /// A JavaScript expression, true in the extensions' own pages wherever
@@ -175,6 +179,9 @@ pub fn page_scripts(sources: &Sources<'_>) -> Vec<String> {
     }
     if sources.media {
         out.push(media::script());
+    }
+    if sources.webapp {
+        out.push(webapp::script());
     }
     let enabled: Vec<_> = sources
         .extensions
@@ -339,6 +346,7 @@ mod tests {
             credentials: false,
             focus: false,
             media: false,
+            webapp: false,
         };
         let scripts = page_scripts(&sources(true));
         // `node --check` them: BU_DUMP_PAGE_SCRIPTS=<dir> cargo test …
@@ -379,6 +387,7 @@ mod tests {
             credentials: false,
             focus: false,
             media: false,
+            webapp: false,
             ..sources(false)
         });
         assert_eq!(with_blocker.len(), 2);
@@ -428,6 +437,7 @@ mod tests {
             credentials: true,
             focus: false,
             media: false,
+            webapp: false,
         });
         assert_eq!(scripts.len(), 2);
         let guard = format!("{MARKER}if (!{IN_EXTENSION_PAGE}) ");

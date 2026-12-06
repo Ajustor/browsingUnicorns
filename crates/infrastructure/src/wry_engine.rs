@@ -711,6 +711,8 @@ impl WryEngine {
             // WebView2 tells it itself (GotFocus).
             focus: !cfg!(windows),
             media: true,
+            // Nothing is installed from a private window.
+            webapp: !self.files.private,
         };
         self.page_scripts = page_scripts(&sources);
         for (tab, view) in &self.views {

@@ -14,7 +14,7 @@ use crate::ui::sync_panel::SyncView;
 use crate::ui::toolbar::{self, ShieldButton};
 use crate::ui::{
     downloads, omnibox, panel_kit, passwords, permissions, settings_panel, side_tabs, tab_common,
-    tab_strip, theme,
+    tab_strip, theme, webapps,
 };
 
 impl BrowserApp {
@@ -88,6 +88,43 @@ impl BrowserApp {
         }
     }
 
+    /// The bars about the page: saving a sign-in, a permission asked, find,
+    /// the downloads, the notice.
+    fn page_bars(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
+        // Asked in the tab where it was typed only.
+        let active = self.browser.session().active().map(|t| t.id());
+        let pending = self
+            .browser
+            .pending_credential()
+            .filter(|p| Some(p.tab) == active);
+        passwords::banner(ctx, pending, commands);
+        // Requests of closed tabs went with their view.
+        let open = self.browser.session();
+        self.permission_asks.retain(|a| open.tab(a.tab).is_some());
+        let ask = self.permission_asks.iter().find(|a| Some(a.tab) == active);
+        permissions::bar(ctx, ask, commands);
+        self.find_bar.show(ctx, commands);
+        let can_cancel = self.browser.engine().can_cancel_downloads();
+        for action in self.downloads.show(ctx, can_cancel, commands) {
+            match action {
+                downloads::Action::Cancel(file) => {
+                    self.browser.engine_mut().cancel_download(&file);
+                }
+            }
+        }
+        self.notice_bar(ctx);
+    }
+
+    /// An application's window: its title bar, the page's bars.
+    pub(super) fn show_app_chrome(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
+        let Some(app) = self.webapps.app.clone() else {
+            return;
+        };
+        let icon = self.webapps.icon(ctx, &app.id);
+        webapps::app_bar(ctx, &app, icon, self.browser.session().active(), commands);
+        self.page_bars(ctx, commands);
+    }
+
     /// The tab strip, the toolbar, the bars and the side panel.
     pub(super) fn show_chrome(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
         let chrome = theme::Chrome::of(self.is_private());
@@ -147,6 +184,7 @@ impl BrowserApp {
             Vec::new()
         };
         let shield = self.shield_button();
+        let install = self.webapps.offer_for(self.browser.session().active());
         let downloads_tip = downloads::toolbar_tip(&self.downloads);
         let downloads_running = self.downloads.running() > 0;
         // The active site's zoom, when not 100%.
@@ -206,6 +244,7 @@ impl BrowserApp {
                                 downloads_tip.as_deref().map(|tip| (tip, downloads_running)),
                                 zoom,
                                 &self.updates.updater.state,
+                                install,
                                 commands,
                             );
                         });
@@ -263,31 +302,10 @@ impl BrowserApp {
             );
         }
         self.default_browser.banner(ctx, commands);
-        // Asked in the tab where it was typed only.
-        let active = self.browser.session().active().map(|t| t.id());
-        let pending = self
-            .browser
-            .pending_credential()
-            .filter(|p| Some(p.tab) == active);
-        passwords::banner(ctx, pending, commands);
-        // Requests of closed tabs went with their view.
-        let open = self.browser.session();
-        self.permission_asks.retain(|a| open.tab(a.tab).is_some());
-        let ask = self.permission_asks.iter().find(|a| Some(a.tab) == active);
-        permissions::bar(ctx, ask, commands);
-        self.find_bar.show(ctx, commands);
+        self.page_bars(ctx, commands);
         if self.library.open == Some(LibraryView::Profiles) && !self.is_private() {
             self.profiles.refresh(ctx);
         }
-        let can_cancel = self.browser.engine().can_cancel_downloads();
-        for action in self.downloads.show(ctx, can_cancel, commands) {
-            match action {
-                downloads::Action::Cancel(file) => {
-                    self.browser.engine_mut().cancel_download(&file);
-                }
-            }
-        }
-        self.notice_bar(ctx);
         let unseen_notes = !self.is_private()
             && self.browser.settings().device.seen_release != env!("CARGO_PKG_VERSION");
         if unseen_notes && self.library.open == Some(LibraryView::WhatsNew) {
@@ -338,6 +356,8 @@ impl BrowserApp {
                     self.updates.updater.state,
                     updater::UpdateState::Available(_) | updater::UpdateState::Ready(_)
                 ),
+                apps: &mut self.webapps,
+                active: self.browser.session().active(),
             },
             commands,
         );

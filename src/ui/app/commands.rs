@@ -169,6 +169,34 @@ impl BrowserApp {
                     .map_err(|e| i18n::notices::private_window_failed(&e));
                 return self.report_err(r);
             }
+            Command::OfferInstallApp => {
+                self.webapps.offer(self.browser.session().active());
+                return;
+            }
+            Command::OpenApp(id) => {
+                let r = self.webapps.open(&id);
+                return self.report_err(r);
+            }
+            Command::UninstallApp(id) => {
+                match self.webapps.uninstall(&id) {
+                    // Its own window: nothing left to show.
+                    Ok(_) if self.webapps.app.as_ref().is_some_and(|a| a.id == id) => {
+                        self.close_requested = true;
+                    }
+                    Ok(name) => {
+                        self.notice = Some(Notice {
+                            error: false,
+                            text: i18n::apps::uninstalled(&name),
+                        });
+                    }
+                    Err(e) => self.report(e),
+                }
+                return;
+            }
+            Command::OpenInBrowser(address) => {
+                let r = self.webapps.open_in_browser(&address);
+                return self.report_err(r);
+            }
             other => {
                 self.run_ui(other);
                 Ok(())
@@ -381,7 +409,13 @@ impl BrowserApp {
                 .browser
                 .engine_mut()
                 .open_devtools(&PageSource::Background(id)),
-            Command::ToggleLibrary(view) => self.library.toggle(view),
+            Command::ToggleLibrary(view) => {
+                // Another window may have installed or removed one.
+                if view == crate::ui::library::LibraryView::Apps {
+                    self.webapps.reload();
+                }
+                self.library.toggle(view);
+            }
             Command::ToggleSiteInfo => self.toggle_site_info(),
             Command::ToggleDownloads => self.downloads.shown = !self.downloads.shown,
             Command::ToggleShield => self.toggle_shield(),
@@ -472,7 +506,11 @@ impl BrowserApp {
             | Command::DefaultBrowser(_)
             | Command::AnswerCredential(_)
             | Command::RemoveCredential { .. }
-            | Command::ToggleExtensionPopup { .. } => unreachable!("handled by run"),
+            | Command::ToggleExtensionPopup { .. }
+            | Command::OfferInstallApp
+            | Command::OpenApp(_)
+            | Command::UninstallApp(_)
+            | Command::OpenInBrowser(_) => unreachable!("handled by run"),
         }
     }
 
@@ -555,5 +593,7 @@ fn writes_profile(command: &Command) -> bool {
             | Command::Profile(_)
             | Command::AnswerCredential(_)
             | Command::RemoveCredential { .. }
+            | Command::OfferInstallApp
+            | Command::UninstallApp(_)
     )
 }

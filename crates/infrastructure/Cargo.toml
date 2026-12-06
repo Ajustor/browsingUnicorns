@@ -66,6 +66,9 @@ x509-parser = { version = "0.18", optional = true }
 zip = { version = "9.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # The .crx signatures (RSA, ECDSA P-256): the TLS stack's own on desktop.
 ring = "0.17"
+# Installed sites' icons: the formats sites serve (SVG aside), made PNG,
+# ICO (Windows) and ICNS (macOS).
+image = { version = "0.25", default-features = false, features = ["png", "ico", "jpeg", "webp", "gif"] }
 # The built-in ad blocker (Brave's engine). Without `single-thread`, the
 # engine is Send + Sync, shared by the request hooks; `content-blocking`:
 # WebKit's rule format.
@@ -105,7 +108,9 @@ windows-core = { version = "0.62", optional = true }
 # Gdi: the page's window region, cut where the browser's menus fall.
 # LibraryLoader: the executable's icon for the taskbar.
 # Security_Cryptography: the saved passwords, sealed for the Windows user (DPAPI).
-windows = { version = "0.62", features = ["Win32_Security_Cryptography","Win32_UI_Shell", "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Registry", "Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Diagnostics_Debug"], optional = true }
+# StructuredStorage, Variant, PropertiesSystem: installed sites' Start menu
+# shortcuts, with their AppUserModelID.
+windows = { version = "0.62", features = ["Win32_Security_Cryptography","Win32_UI_Shell", "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Registry", "Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Diagnostics_Debug", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem"], optional = true }
 
 # Whether the process of a private window's leftover still runs (`kill(pid, 0)`).
 [target.'cfg(unix)'.dependencies]

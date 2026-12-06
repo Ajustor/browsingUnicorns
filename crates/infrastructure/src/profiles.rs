@@ -91,12 +91,26 @@ impl ProfileStore for ProfileDirs {
 
 /// Starts the browser on profile `id`, in a new window (its own process).
 pub fn open_window(id: &ProfileId) -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+    let exe = self_exe()?;
     std::process::Command::new(exe)
         .arg("--profile")
         .arg(id.as_str())
         .spawn()
         .map(drop)
+}
+
+/// The browser to start again for another window: the AppImage when it runs
+/// from one (its mounted folder goes when this process ends, the window
+/// opened from it would lose its files), else this executable.
+pub fn self_exe() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    if let (Some(image), Some(dir)) = (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"))
+        && exe.starts_with(&dir)
+        && Path::new(&image).is_file()
+    {
+        return Ok(PathBuf::from(image));
+    }
+    Ok(exe)
 }
 
 /// Where and how big a window opens, in points: x, y, width, height.
@@ -105,7 +119,7 @@ pub type Geometry = [f32; 4];
 /// Opens `url` in a new window of profile `id` (its own process), at
 /// `geometry`: a tab dragged out of its window.
 pub fn open_tab_window(id: &ProfileId, url: &str, geometry: Geometry) -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+    let exe = self_exe()?;
     let [x, y, w, h] = geometry.map(|v| v.round() as i64);
     std::process::Command::new(exe)
         .arg("--profile")
@@ -117,9 +131,44 @@ pub fn open_tab_window(id: &ProfileId, url: &str, geometry: Geometry) -> std::io
         .map(drop)
 }
 
+/// Opens installed application `app` of profile `id` in its own window
+/// (its own process), on `url` (one of its pages) or its start page.
+pub fn open_app_window(
+    id: &ProfileId,
+    app: &domain::WebAppId,
+    url: Option<&str>,
+) -> std::io::Result<()> {
+    let exe = self_exe()?;
+    let mut command = std::process::Command::new(exe);
+    command
+        .arg("--profile")
+        .arg(id.as_str())
+        .arg("--app")
+        .arg(app.as_str());
+    if let Some(url) = url {
+        command.arg(url);
+    }
+    command.spawn().map(drop)
+}
+
+/// Opens `url` in the browser on profile `id`: in its window when one runs
+/// it, else in a new one.
+pub fn open_in_browser(dirs: &ProfileDirs, id: &ProfileId, url: &str) -> std::io::Result<()> {
+    if hand_over(&dirs.dir(id), url) {
+        return Ok(());
+    }
+    let exe = self_exe()?;
+    std::process::Command::new(exe)
+        .arg("--profile")
+        .arg(id.as_str())
+        .arg(url)
+        .spawn()
+        .map(drop)
+}
+
 /// Starts a private window on profile `id` (its own process).
 pub fn open_private_window(id: &ProfileId) -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+    let exe = self_exe()?;
     std::process::Command::new(exe)
         .arg("--profile")
         .arg(id.as_str())

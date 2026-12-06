@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use anyhow::Context as _;
 use application::ports::{Repository, WebEngine as _};
 use application::{Browser, ExtensionManager, ProfileManager, Target, UserScriptManager};
-use domain::{Extensions, ProfileId, Profiles, Settings, UserScripts};
+use domain::{Extensions, ProfileId, Profiles, Settings, UserScripts, WebApp, WebAppId};
 use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerPolicy};
 use infrastructure::extension_hub::Hub;
 use infrastructure::extensions::{ExtensionFolder, UpdateClock};
@@ -14,6 +14,7 @@ use infrastructure::page_scripts::Bridge;
 use infrastructure::profiles::{ProfileDirs, ProfileLock};
 use infrastructure::script_storage::{ScriptStorage, new_token};
 use infrastructure::user_scripts::{UserScriptFolder, UserScriptRepository};
+use infrastructure::webapps::WebAppFiles;
 use infrastructure::{
     DrmReset, EngineFiles, JsonRepository, MemoryRepository, NoPackages, ParentWindow,
     PrivateDataDir, TomlSettingsRepository, WryEngine,
@@ -25,7 +26,7 @@ use infrastructure::sync::SyncConfigFile;
 use crate::Args;
 use crate::ui::{
     AddOns, BlockerRunner, BrowserApp, DefaultBrowser, ExitSlot, ExtensionBar, ExtensionsRunner,
-    ProfilesRunner, SyncRunner, Updates, UserScriptsRunner,
+    ProfilesRunner, SyncRunner, Updates, UserScriptsRunner, WebAppsUi,
 };
 
 /// What a window runs: a private one leaves the profile alone.
@@ -81,7 +82,7 @@ pub fn hand_over(args: &Args) -> bool {
     let Some(input) = args.start_page.as_deref() else {
         return false;
     };
-    if args.private || args.tab_window {
+    if args.private || args.tab_window || args.app.is_some() {
         return false;
     }
     let Some(dirs) = ProfileDirs::default_location() else {
@@ -94,10 +95,28 @@ pub fn hand_over(args: &Args) -> bool {
     true
 }
 
+/// The application `--app` opens, installed on the profile, and its icon
+/// (PNG). `None` without `--app`, or when it is not installed (anymore).
+pub fn web_app(args: &Args) -> Option<(WebApp, Option<Vec<u8>>)> {
+    let id = args.app.as_deref()?;
+    let Some(id) = WebAppId::parse(id) else {
+        log::warn!("--app {id:?}: not an application id, the browser opens");
+        return None;
+    };
+    let dir = ProfileDirs::default_location()?.dir(&profile_of(args));
+    let Some(app) = WebAppFiles::new(&dir).load().get(&id).cloned() else {
+        log::warn!("application {id} is not installed: the browser opens");
+        return None;
+    };
+    let icon = infrastructure::webapps::icon_png(&dir, &id);
+    Some((app, icon))
+}
+
 pub fn build(
     cc: &eframe::CreationContext<'_>,
     exit_slot: ExitSlot,
     args: Args,
+    app: Option<WebApp>,
 ) -> anyhow::Result<BrowserApp> {
     crate::ui::theme::install(&cc.egui_ctx);
 
@@ -107,7 +126,9 @@ pub fn build(
     let profile_dir = dirs.dir(&current);
     // What crashed private windows left behind.
     infrastructure::clean_leftovers();
-    let setup = if args.tab_window && !args.private {
+    // An application's window: as a tab moved to its own window.
+    let own_window = (args.tab_window || app.is_some()) && !args.private;
+    let setup = if own_window {
         TAB_WINDOW
     } else {
         private_setup(args.private)
@@ -123,7 +144,7 @@ pub fn build(
         .as_ref()
         .map_or_else(|| profile_dir.clone(), |d| d.path().to_path_buf());
     // The normal window of the profile keeps its lock.
-    let lock = if args.private || args.tab_window {
+    let lock = if args.private || own_window {
         None
     } else {
         let lock = ProfileLock::acquire(&profile_dir);
@@ -160,7 +181,11 @@ pub fn build(
     // Safety: the web views live in the app, which eframe drops before the
     // window.
     let parent = unsafe { ParentWindow::new(cc) }.context("no native window to embed pages in")?;
-    parent.use_app_icon();
+    // An application's window keeps its own (its shortcut's, on the
+    // taskbar).
+    if app.is_none() {
+        parent.use_app_icon();
+    }
     let (sender, receiver) = mpsc::channel();
     let ctx = cc.egui_ctx.clone();
     let page_token = new_token();
@@ -184,7 +209,7 @@ pub fn build(
 
     let profile = if args.private {
         infrastructure::private_profile(&profile_dir, settings.clone())
-    } else if args.tab_window {
+    } else if own_window {
         infrastructure::tab_window_profile(&profile_dir, settings_repo)
     } else {
         infrastructure::json_profile(&profile_dir, settings_repo)
@@ -248,6 +273,14 @@ pub fn build(
     {
         log::warn!("start page {input:?}: {e}");
     }
+    // An application's window starts on its start page, unless given one
+    // of its pages.
+    if let Some(app) = &app
+        && browser.session().is_empty()
+        && let Err(e) = browser.load(app.start.clone(), Target::NewTab)
+    {
+        log::warn!("application {}: {e}", app.name);
+    }
     // A private window starts on the home page, unless given an address.
     if browser.session().is_empty() {
         browser
@@ -297,6 +330,18 @@ pub fn build(
     } else {
         DefaultBrowser::inert()
     };
+    let webapps = WebAppsUi::new(
+        app,
+        current.clone(),
+        profile_dir.clone(),
+        Some(dirs.clone()),
+        !args.private,
+    );
+    // The browser moved (an AppImage downloaded again elsewhere): the
+    // launchers follow.
+    if holds_profile {
+        webapps.refresh_launchers();
+    }
     let mut hub = Hub::new(
         script_storage,
         Bridge::Ipc,
@@ -326,6 +371,7 @@ pub fn build(
         drm,
         // The sites' icons, for the tabs asleep; none kept for a private one.
         (!args.private).then(|| profile_dir.join("favicons")),
+        webapps,
     ))
 }
 

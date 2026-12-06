@@ -37,6 +37,13 @@ binaire reste petit et le moteur profite des mises à jour de sécurité de l'OS
   (Cmd+Option+I sur macOS) ou le bouton `</>`, dans leur propre fenêtre ;
   *Inspect* dans l'onglet *Extensions* pour la page de fond d'une extension. Android : *Web debugging* dans le menu, puis
   `chrome://inspect` sur un ordinateur
+- 📲 Sites installés comme applications (ordinateur) : bouton cyan à côté de
+  l'étoile sur une application web progressive, ou vue *Applications* du
+  panneau de droite pour tout site. Chacune a sa fenêtre sans onglets ni
+  barre d'adresse, à sa couleur, et son lanceur dans le menu du système
+  (`.desktop` sur Linux, menu Démarrer sur Windows, `~/Applications` sur
+  macOS) ; elle partage les cookies du profil, ses liens vers d'autres sites
+  s'ouvrent dans le navigateur
 - 🪟 Les liens `target="_blank"` et `window.open` s'ouvrent dans un nouvel onglet
 - 🦄 Look « licorne » : dégradé violet → cyan derrière les onglets, barres
   nuit ; panneaux en thème clair ou sombre selon le système ; police de

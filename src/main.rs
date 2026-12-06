@@ -3,8 +3,8 @@
 //! This crate is the presentation layer (egui) and the composition root that
 //! wires the infrastructure adapters into the application use cases.
 //!
-//! Usage: `browsingUnicorns [--profile <id>] [--private | --tab-window]
-//! [--geometry=x,y,w,h] [address or search]`
+//! Usage: `browsingUnicorns [--profile <id>] [--private | --tab-window |
+//! --app <id>] [--geometry=x,y,w,h] [address or search]`
 
 // No console window on Windows, debug builds included. Launched from a
 // terminal (`cargo run`), the inherited handles still show the logs.
@@ -29,9 +29,17 @@ fn main() -> eframe::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     updater::cleanup_stale_staging(&APP);
 
-    let args = Args::parse(std::env::args().skip(1));
+    let mut args = Args::parse(std::env::args().skip(1));
+    if args.private {
+        args.app = None;
+    }
     if bootstrap::hand_over(&args) {
         return Ok(());
+    }
+    // An installed site's own window; not installed (anymore): the browser.
+    let app = bootstrap::web_app(&args);
+    if app.is_none() {
+        args.app = None;
     }
     // The .app / AppImage puts `browsingUnicorns` on the PATH.
     cli_link::install_in_background();
@@ -43,6 +51,22 @@ fn main() -> eframe::Result<()> {
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([480.0, 320.0])
         .with_icon(window_icon());
+    // Its own name, icon and identity: the system groups its windows
+    // under its launcher, not the browser's.
+    if let Some((app, icon)) = &app {
+        infrastructure::webapps::launcher::set_process_app_id(&app.id);
+        viewport = viewport
+            .with_title(app.name.clone())
+            .with_app_id(infrastructure::webapps::launcher::window_class(&app.id))
+            .with_inner_size([1100.0, 760.0])
+            .with_min_inner_size([320.0, 240.0]);
+        if let Some(icon) = icon
+            .as_deref()
+            .and_then(|png| eframe::icon_data::from_png_bytes(png).ok())
+        {
+            viewport = viewport.with_icon(icon);
+        }
+    }
     // The tab strip is the title bar: it draws the window's buttons (macOS
     // keeps its own, over the strip).
     viewport = if cfg!(target_os = "macos") {
@@ -74,13 +98,19 @@ fn main() -> eframe::Result<()> {
         .profile
         .iter()
         .flat_map(|id| ["--profile".to_owned(), id.clone()])
+        .chain(
+            args.app
+                .iter()
+                .flat_map(|id| ["--app".to_owned(), id.clone()]),
+        )
         .collect();
+    let app = app.map(|(app, _)| app);
     let exit_slot = ui::ExitSlot::default();
     let slot = exit_slot.clone();
     eframe::run_native(
         ui::APP_NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(bootstrap::build(cc, slot, args)?))),
+        Box::new(move |cc| Ok(Box::new(bootstrap::build(cc, slot, args, app)?))),
     )?;
 
     // The window is gone: apply a downloaded update if one was scheduled.
@@ -109,6 +139,9 @@ pub struct Args {
     /// `--tab-window`: a tab moved to its own window, the profile being
     /// open in another one.
     pub tab_window: bool,
+    /// `--app <id>`: an installed site's own window (its launcher's), the
+    /// profile being open in another one or not.
+    pub app: Option<String>,
     /// `--geometry=x,y,w,h`: where the window opens, in points.
     pub geometry: Option<[f32; 4]>,
     /// An address or a search to open (a terminal, the OS opening a link).
@@ -128,6 +161,10 @@ impl Args {
                 }
             } else if let Some(id) = arg.strip_prefix("--profile=") {
                 parsed.profile = Some(id.to_owned());
+            } else if arg == "--app" {
+                parsed.app = args.next_if(|value| !value.starts_with("--"));
+            } else if let Some(id) = arg.strip_prefix("--app=") {
+                parsed.app = Some(id.to_owned());
             } else if arg == "--private" {
                 parsed.private = true;
             } else if arg == "--tab-window" {
@@ -204,6 +241,18 @@ mod tests {
         assert_eq!(args.start_page.as_deref(), Some("a.com"));
         assert_eq!(parse(&["--geometry=1,2,0,4"]).geometry, None);
         assert_eq!(parse(&["--geometry=1,2,3"]).geometry, None);
+    }
+
+    #[test]
+    fn app_window() {
+        let args = parse(&["--profile", "work", "--app", "0123456789abcdef"]);
+        assert_eq!(args.app.as_deref(), Some("0123456789abcdef"));
+        assert_eq!(args.profile.as_deref(), Some("work"));
+        assert_eq!(args.start_page, None);
+        let args = parse(&["--app=0123456789abcdef", "https://a.com/x"]);
+        assert_eq!(args.app.as_deref(), Some("0123456789abcdef"));
+        assert_eq!(args.start_page.as_deref(), Some("https://a.com/x"));
+        assert_eq!(parse(&["--app", "--private"]).app, None);
     }
 
     #[test]
