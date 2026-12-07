@@ -74,7 +74,7 @@ object WebAppShortcuts {
             }
         }
         context.getSystemService(ActivityManager::class.java)?.appTasks?.forEach { task ->
-            val base = runCatching { task.taskInfo.baseIntent }.getOrNull()
+            val base = runCatching { task.taskInfo?.baseIntent }.getOrNull()
             if (appId(base) == app.id) runCatching { task.finishAndRemoveTask() }
         }
     }
