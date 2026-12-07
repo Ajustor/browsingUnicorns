@@ -4,6 +4,29 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.37.0] - 2026-12-07
+
+### Ajouté
+
+- Android : installer un site comme application. Sur une application web
+  progressive (un site avec un manifeste), un bouton cyan apparaît dans la
+  barre d'adresse ; tout autre site s'installe depuis le menu (*Ajouter à
+  l'écran d'accueil*). Le nom se choisit avant l'installation ; l'icône, la
+  couleur, la page de départ et le périmètre viennent du manifeste, sinon de
+  la page. Android demande ensuite de poser son raccourci sur l'écran
+  d'accueil.
+- Android : une application s'ouvre dans sa propre fenêtre, sans onglets ni
+  barre d'adresse, avec sa propre entrée dans les applications récentes (son
+  nom, son icône, sa couleur). Une barre fine à sa couleur : son icône pour
+  revenir à sa page de départ, recharger, menu (ouvrir dans le navigateur,
+  partager, copier l'adresse). Elle partage les cookies et les données des
+  sites du navigateur : on y reste connecté. Les liens touchés vers un autre
+  site s'ouvrent dans le navigateur ; hors de son périmètre, la barre montre
+  le site affiché.
+- Android : la vue *Applications* du menu liste celles installées : les
+  ouvrir, remettre leur raccourci sur l'écran d'accueil, les désinstaller
+  (leur raccourci est alors désactivé).
+
 ## [0.36.0] - 2026-12-06
 
 ### Ajouté

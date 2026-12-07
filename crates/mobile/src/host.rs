@@ -150,7 +150,8 @@ impl HostEngine {
             credentials: self.credentials,
             focus: false,
             media: false,
-            webapp: false,
+            // What a page offers to install (private tabs' reports are dropped).
+            webapp: true,
         });
         self.host.set_page_scripts(scripts);
     }

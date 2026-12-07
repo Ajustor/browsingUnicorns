@@ -245,4 +245,25 @@
     <string name="media_pause">Pause</string>
     <!-- A site's window (a sign-in). -->
     <string name="close_window">Fermer la fenêtre</string>
+    <!-- Sites installés comme applications. -->
+    <string name="install_pwa">Installer cette application</string>
+    <string name="install_page">Ajouter à l\'écran d\'accueil</string>
+    <string name="install_app_title">Installer comme application</string>
+    <string name="app_name_label">Nom</string>
+    <string name="app_made_to_be_installed">Ce site est conçu pour être installé (application web progressive).</string>
+    <string name="install_app_explained">Elle a sa propre icône sur l\'écran d\'accueil et s\'ouvre dans sa propre fenêtre, sans onglets ni barre d\'adresse. Vous restez connecté comme dans le navigateur.</string>
+    <string name="cancel">Annuler</string>
+    <string name="uninstall">Désinstaller</string>
+    <string name="app_installed">%1$s est installée : confirmez pour l\'ajouter à l\'écran d\'accueil.</string>
+    <string name="app_installed_no_shortcut">%1$s est installée, mais cet écran d\'accueil ne peut pas ajouter de raccourci : ouvrez-la depuis Applications dans le menu.</string>
+    <string name="app_install_failed">Installation impossible : %1$s</string>
+    <string name="app_no_shortcut">Cet écran d\'accueil ne peut pas ajouter de raccourci.</string>
+    <string name="app_uninstalled">%1$s est désinstallée.</string>
+    <string name="app_uninstall_confirm">Désinstaller cette application ? Son raccourci ne fonctionnera plus : retirez-le de l\'écran d\'accueil.</string>
+    <string name="app_not_installed">Cette application n\'est plus installée.</string>
+    <string name="app_add_to_home">Ajouter à l\'écran d\'accueil</string>
+    <string name="app_start_page">Revenir à la page de départ de l\'application</string>
+    <string name="apps">Applications</string>
+    <string name="apps_empty">Aucune application installée. Sur un site, ouvrez le menu et choisissez Ajouter à l\'écran d\'accueil (ou le bouton cyan du site d\'une application).</string>
+    <string name="open_in_browser">Ouvrir dans le navigateur</string>
 </resources>

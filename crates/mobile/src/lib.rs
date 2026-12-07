@@ -11,6 +11,7 @@
 mod credentials;
 mod extensions;
 mod host;
+mod webapps;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -20,12 +21,13 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use application::sync::sync_round;
 use application::{Browser, ExtensionManager, Target, UserScriptManager};
-use domain::{RuleSet, Settings, TabId, WebAddress, allowlisted};
+use domain::{RuleSet, Settings, TabId, WebAddress, WebApps, allowlisted};
 use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerPolicy};
 use infrastructure::extension_hub::{BrowserHub, Hub};
 use infrastructure::extension_server::{ExtensionServer, Origins};
 use infrastructure::extensions::ExtensionFolder;
 use infrastructure::page_scripts::Bridge;
+use infrastructure::page_scripts::webapp::PageAppInfo;
 use infrastructure::script_storage::{ScriptStorage, new_token};
 use infrastructure::sync::{
     EncryptedSyncStore, SyncConfig, SyncConfigFile, SyncKey, new_device_id,
@@ -40,6 +42,7 @@ pub use credentials::{CookieInfo, CredentialChoice, CredentialOffer, SavedCreden
 pub use extensions::{ExtensionInfo, ExtensionResource, Interception, UserScriptInfo};
 pub use host::{BackgroundPage, PageTarget, SyncHttp, WebViewHost};
 use host::{HostEngine, HostTransport};
+pub use webapps::{AppOffer, WebAppInfo, installed_web_app, web_app_owns};
 
 uniffi::setup_scaffolding!();
 
@@ -214,6 +217,13 @@ pub struct MobileBrowser {
     http: Arc<dyn SyncHttp>,
     relay_url: String,
     device_name: String,
+    /// The profile's folder (the app's files dir).
+    data_dir: PathBuf,
+    /// What each tab's page offers to install, as it reported it. Never
+    /// held while taking another lock.
+    app_pages: Mutex<HashMap<u64, PageAppInfo>>,
+    /// The installed applications. Never held while taking another lock.
+    web_apps: Mutex<WebApps>,
 }
 
 fn parse(url: &str) -> Result<WebAddress, MobileError> {
@@ -246,6 +256,14 @@ impl MobileBrowser {
     /// Never held while taking another lock.
     fn blocked_lock(&self) -> MutexGuard<'_, HashMap<u64, u32>> {
         self.blocked.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn app_pages_lock(&self) -> MutexGuard<'_, HashMap<u64, PageAppInfo>> {
+        self.app_pages.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn web_apps_lock(&self) -> MutexGuard<'_, WebApps> {
+        self.web_apps.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Changes the settings, then hands the ad blocker its new policy.
@@ -463,6 +481,9 @@ impl MobileBrowser {
             http,
             relay_url: relay_url.unwrap_or_else(|| DEFAULT_RELAY.to_owned()),
             device_name,
+            web_apps: Mutex::new(webapps::load(&dir)),
+            data_dir: dir,
+            app_pages: Mutex::default(),
         })
     }
 
@@ -521,16 +542,22 @@ impl MobileBrowser {
     pub fn close_private_tabs(&self) {
         let closed = self.lock().browser.close_private_tabs();
         let mut blocked = self.blocked_lock();
-        for id in closed {
+        for id in &closed {
             blocked.remove(&id.get());
         }
         drop(blocked);
+        let mut pages = self.app_pages_lock();
+        for id in closed {
+            pages.remove(&id.get());
+        }
+        drop(pages);
         self.hub_tick();
     }
 
     pub fn close_tab(&self, id: u64) {
         self.lock().browser.close_tab(TabId::new(id));
         self.blocked_lock().remove(&id);
+        self.app_pages_lock().remove(&id);
         self.hub_tick();
     }
 

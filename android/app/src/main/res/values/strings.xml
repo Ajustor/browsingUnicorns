@@ -258,4 +258,25 @@
     <string name="media_pause">Pause</string>
     <!-- A site's window (a sign-in). -->
     <string name="close_window">Close the window</string>
+    <!-- Sites installed as apps. -->
+    <string name="install_pwa">Install this app</string>
+    <string name="install_page">Add to home screen</string>
+    <string name="install_app_title">Install as an app</string>
+    <string name="app_name_label">Name</string>
+    <string name="app_made_to_be_installed">This site is made to be installed (Progressive Web App).</string>
+    <string name="install_app_explained">It gets its own icon on the home screen and opens in its own window, without tabs nor address bar. You stay signed in as in the browser.</string>
+    <string name="cancel">Cancel</string>
+    <string name="uninstall">Uninstall</string>
+    <string name="app_installed">%1$s is installed: confirm to add it to the home screen.</string>
+    <string name="app_installed_no_shortcut">%1$s is installed, but this home screen can\'t add shortcuts: open it from Apps in the menu.</string>
+    <string name="app_install_failed">Could not install the app: %1$s</string>
+    <string name="app_no_shortcut">This home screen can\'t add shortcuts.</string>
+    <string name="app_uninstalled">%1$s is uninstalled.</string>
+    <string name="app_uninstall_confirm">Uninstall this app? Its shortcut stops working: remove it from the home screen.</string>
+    <string name="app_not_installed">This app is no longer installed.</string>
+    <string name="app_add_to_home">Add to home screen</string>
+    <string name="app_start_page">Back to the app\'s start page</string>
+    <string name="apps">Apps</string>
+    <string name="apps_empty">No app installed. On a site, open the menu and choose Add to home screen (or the cyan button of an app\'s site).</string>
+    <string name="open_in_browser">Open in the browser</string>
 </resources>

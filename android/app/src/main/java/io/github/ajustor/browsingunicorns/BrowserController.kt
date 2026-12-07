@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.mobile.AppOffer
 import uniffi.mobile.BlockerInfo
 import uniffi.mobile.BrowserState
 import uniffi.mobile.CredentialChoice
@@ -23,8 +24,9 @@ import uniffi.mobile.SavedCredential
 import uniffi.mobile.SuggestionInfo
 import uniffi.mobile.SyncInfo
 import uniffi.mobile.UserScriptInfo
+import uniffi.mobile.WebAppInfo
 
-enum class Screen { Browser, Tabs, History, Bookmarks, Sync, Extensions, Settings }
+enum class Screen { Browser, Tabs, History, Bookmarks, Sync, Extensions, Settings, Apps }
 
 /**
  * The screen's state, refreshed from the Rust core after every action, and
@@ -336,7 +338,77 @@ class BrowserController(
         }
         desktop = state.active?.let { views.isDesktop(it) } == true
         credentialOffer = browser.pendingCredential()
+        appOffer = state.active?.let { runCatching { browser.appOffer(it) }.getOrNull() }
         refreshBlocker()
+    }
+
+    // --- Sites installed as apps ----------------------------------------------
+
+    /** What installing the shown page would make (null: it can't be). */
+    var appOffer by mutableStateOf<AppOffer?>(null)
+        private set
+
+    /** The install window is open, for this offer. */
+    var installingApp by mutableStateOf<AppOffer?>(null)
+
+    /** An install is running (icon download). */
+    var appBusy by mutableStateOf(false)
+        private set
+
+    var webApps by mutableStateOf<List<WebAppInfo>>(emptyList())
+        private set
+
+    fun refreshWebApps() {
+        webApps = browser.webApps()
+    }
+
+    /** Opens the install window for the shown page. */
+    fun offerInstall() {
+        installingApp = appOffer ?: return
+    }
+
+    /**
+     * Installs the shown page as [name]: its icon downloaded, then its
+     * shortcut asked for on the home screen.
+     */
+    fun installApp(name: String) {
+        val tab = state.active ?: return
+        if (appBusy) return
+        appBusy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    Result.success(browser.installApp(tab, name))
+                } catch (e: MobileException) {
+                    Result.failure<WebAppInfo>(Exception(reason(e)))
+                }
+            }
+            appBusy = false
+            installingApp = null
+            result.onSuccess { app ->
+                message = if (WebAppShortcuts.pin(context, app)) {
+                    context.getString(R.string.app_installed, app.name)
+                } else {
+                    context.getString(R.string.app_installed_no_shortcut, app.name)
+                }
+            }.onFailure { message = context.getString(R.string.app_install_failed, it.message.orEmpty()) }
+            refresh()
+            refreshWebApps()
+        }
+    }
+
+    fun openApp(app: WebAppInfo) = WebAppShortcuts.open(context, app)
+
+    /** Puts [app]'s shortcut on the home screen again. */
+    fun pinApp(app: WebAppInfo) {
+        if (!WebAppShortcuts.pin(context, app)) message = context.getString(R.string.app_no_shortcut)
+    }
+
+    fun uninstallApp(app: WebAppInfo) {
+        act { uninstallApp(app.id) }
+        WebAppShortcuts.remove(context, app)
+        message = context.getString(R.string.app_uninstalled, app.name)
+        refreshWebApps()
     }
 
     // --- Passwords ------------------------------------------------------------

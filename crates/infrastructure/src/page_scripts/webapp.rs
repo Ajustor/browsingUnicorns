@@ -6,7 +6,7 @@
 
 use serde::Deserialize;
 
-use super::MARKER;
+use super::{Bridge, MARKER};
 
 /// What a page reports.
 pub const INFO_OP: &str = "webapp.info";
@@ -15,12 +15,20 @@ pub const INFO_OP: &str = "webapp.info";
 const MAX_MANIFEST: usize = 200_000;
 
 /// The script, in every frame (it returns at once out of the top one).
-pub fn script() -> String {
+/// `bridge`: wry's `window.ipc`, or the Android app's `BUBridge`.
+pub fn script(bridge: Bridge) -> String {
+    let channel = match bridge {
+        Bridge::Ipc => {
+            "const ipc = window.ipc;\nif (!ipc || !ipc.postMessage) return;\nconst post = (m) => ipc.postMessage(m);\n"
+        }
+        Bridge::Android => {
+            "const bu = window.BUBridge;\nif (!bu || !bu.call) return;\nconst post = (m) => bu.call(m);\n"
+        }
+    };
     format!(
         "{MARKER}(function () {{\n\
          if (window.top !== window || !/^https?:$/.test(location.protocol)) return;\n\
-         const ipc = window.ipc;\n\
-         if (!ipc || !ipc.postMessage) return;\n\
+         {channel}\
          let sent = \"\";\n\
          const attr = (el, name) => (el && el.getAttribute(name)) || \"\";\n\
          const report = async () => {{\n\
@@ -42,7 +50,7 @@ pub fn script() -> String {
          }} catch (e) {{}}\n\
          }}\n\
          if (manifest.length > {MAX_MANIFEST}) manifest = \"\";\n\
-         ipc.postMessage(JSON.stringify({{ op: {op}, url: location.href, title: document.title,\n\
+         post(JSON.stringify({{ op: {op}, url: location.href, title: document.title,\n\
          manifestUrl: manifestUrl, manifest: manifest, icons: icons, theme: theme }}));\n\
          }} catch (e) {{}}\n\
          }};\n\
@@ -106,9 +114,11 @@ mod tests {
 
     #[test]
     fn the_script_reports_what_the_browser_reads() {
-        let script = script();
+        let script = script(Bridge::Ipc);
         assert!(script.starts_with(MARKER));
         assert!(script.contains(r#"op: "webapp.info""#), "{script}");
+        assert!(script.contains("window.ipc"), "{script}");
+        assert!(super::script(Bridge::Android).contains("window.BUBridge"));
         let body = r##"{"op":"webapp.info","url":"https://a.com/","title":"A","manifestUrl":"https://a.com/m.json","manifest":"{}","icons":[{"src":"https://a.com/i.png","sizes":"192x192","type":"image/png"}],"theme":"#fff"}"##;
         let read = info(body).unwrap();
         assert!(read.has_manifest());
