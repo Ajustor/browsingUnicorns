@@ -132,6 +132,7 @@ class WebAppActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         val found = WebAppShortcuts.appId(intent)?.let { installedWebApp(filesDir.absolutePath, it) }
         if (found == null) {
             // Uninstalled since its shortcut was pinned.
@@ -367,6 +368,7 @@ class WebAppActivity : ComponentActivity() {
         // window.open and target="_blank" load here; links to other sites
         // tapped go to the browser (shouldOverrideUrlLoading).
         settings.setSupportMultipleWindows(false)
+        allowSiteFeatures(this)
         val darkPages = getSharedPreferences("browser", MODE_PRIVATE).getBoolean("dark_pages", false)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, darkPages)

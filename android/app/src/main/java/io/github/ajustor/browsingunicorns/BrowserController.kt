@@ -441,9 +441,16 @@ class BrowserController(
             browser.action()
         } catch (e: MobileException) {
             message = reason(e)
+        } catch (e: Exception) {
+            // A bug of the core: kept for the report, the app goes on.
+            CrashLog.caught("action", e)
+            message = context.getString(R.string.something_went_wrong)
         }
         refresh()
     }
+
+    /** What went wrong last time the app ran, offered to be shared (null: nothing). */
+    var crashReport by mutableStateOf<String?>(null)
 
     /** What the address bar proposes for [input]: past searches, then pages of the history. */
     fun suggest(input: String): List<SuggestionInfo> =

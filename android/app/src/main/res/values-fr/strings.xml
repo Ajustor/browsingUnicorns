@@ -266,4 +266,10 @@
     <string name="apps">Applications</string>
     <string name="apps_empty">Aucune application installée. Sur un site, ouvrez le menu et choisissez Ajouter à l\'écran d\'accueil (ou le bouton cyan du site d\'une application).</string>
     <string name="open_in_browser">Ouvrir dans le navigateur</string>
+    <!-- Ce qui s'est mal passé la dernière fois. -->
+    <string name="something_went_wrong">Une erreur s\'est produite. Elle est notée dans le rapport proposé au prochain démarrage.</string>
+    <string name="crash_report_title">L\'app a rencontré un problème</string>
+    <string name="crash_report_text">La dernière fois, l\'app s\'est arrêtée ou a rencontré une erreur. Son rapport (détails techniques, aucune donnée de navigation) peut être partagé pour la faire corriger.</string>
+    <string name="crash_report_share">Partager le rapport</string>
+    <string name="crash_report_dismiss">Fermer</string>
 </resources>

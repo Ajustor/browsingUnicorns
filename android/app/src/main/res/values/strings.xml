@@ -279,4 +279,10 @@
     <string name="apps">Apps</string>
     <string name="apps_empty">No app installed. On a site, open the menu and choose Add to home screen (or the cyan button of an app\'s site).</string>
     <string name="open_in_browser">Open in the browser</string>
+    <!-- What went wrong last time. -->
+    <string name="something_went_wrong">Something went wrong. It is noted in the report offered at the next start.</string>
+    <string name="crash_report_title">The app ran into a problem</string>
+    <string name="crash_report_text">Last time, the app stopped or ran into an error. Its report (technical details, no browsing data) can be shared to get it fixed.</string>
+    <string name="crash_report_share">Share the report</string>
+    <string name="crash_report_dismiss">Close</string>
 </resources>
