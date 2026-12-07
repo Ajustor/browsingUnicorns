@@ -288,6 +288,8 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
             val answer = runCatching { browser.pageMessage(target, message) }.getOrDefault("")
             // A sign-in sent: the bar offering to save it shows.
             if (message.contains("\"credentials.submit\"")) container.post { onChange() }
+            // A page told what it offers to install: the install button shows.
+            if (message.contains("\"webapp.info\"")) main.post { onChange() }
             return answer
         }
     }

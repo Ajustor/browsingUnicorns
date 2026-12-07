@@ -59,6 +59,16 @@
             </intent-filter>
         </activity>
 
+        <!-- A site installed as an app: opened from its home screen shortcut
+             (bu-app:<id>), one task per app in the recent apps. -->
+        <activity
+            android:name=".WebAppActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:documentLaunchMode="intoExisting"
+            android:exported="true"
+            android:label="@string/apps"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Keeps a tab playing with the app off screen. -->
         <service
             android:name=".MediaService"

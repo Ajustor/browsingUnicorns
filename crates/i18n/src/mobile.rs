@@ -31,4 +31,10 @@ messages! {
         en: "Not a user script id.",
         fr: "Ce n’est pas un identifiant de script utilisateur.",
     }
+
+    /// Installing as an app a page that can't be (a private tab, not a web page).
+    fn not_installable() {
+        en: "This page can't be installed as an app.",
+        fr: "Cette page ne peut pas être installée comme application.",
+    }
 }

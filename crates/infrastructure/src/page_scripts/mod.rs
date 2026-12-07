@@ -181,7 +181,7 @@ pub fn page_scripts(sources: &Sources<'_>) -> Vec<String> {
         out.push(media::script());
     }
     if sources.webapp {
-        out.push(webapp::script());
+        out.push(webapp::script(sources.bridge));
     }
     let enabled: Vec<_> = sources
         .extensions

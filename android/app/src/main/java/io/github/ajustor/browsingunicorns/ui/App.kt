@@ -130,6 +130,7 @@ fun App(c: BrowserController) {
                 Screen.Sync -> SyncScreen(c)
                 Screen.Extensions -> ExtensionsScreen(c)
                 Screen.Settings -> SettingsScreen(c)
+                Screen.Apps -> AppsScreen(c)
             }
             c.popup?.let { ExtensionPopup(c, it) }
             c.popupWindow?.let { androidx.compose.runtime.key(it) { PopupWindowDialog(c, it) } }
@@ -175,6 +176,7 @@ private fun BrowserScreen(c: BrowserController) {
         }
         CredentialBanner(c)
         StoreBanner(c)
+        InstallAppDialog(c)
         // An update found at start: its window, over the page.
         UpdateDialog(c.updates)
         c.siteAsk?.let { SiteAskDialog(it) }
@@ -311,7 +313,7 @@ private fun StoreBanner(c: BrowserController) {
 
 /** A site asks to use the camera, the microphone or the location. */
 @Composable
-private fun SiteAskDialog(ask: SiteAsk) {
+fun SiteAskDialog(ask: SiteAsk) {
     val what = when {
         SiteNeed.Location in ask.needs -> stringResource(R.string.site_ask_location)
         SiteNeed.Camera in ask.needs && SiteNeed.Microphone in ask.needs ->
@@ -422,6 +424,7 @@ private fun AddressBar(c: BrowserController) {
             },
             trailingIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    InstallAppButton(c)
                     if (url.isNotEmpty() && blocker != null) {
                         ShieldButton(blocker) { shield = true }
                     }
@@ -580,6 +583,17 @@ private fun BottomBar(c: BrowserController) {
                             menu = false
                             c.copy(pageUrl)
                         })
+                        val offer = c.appOffer
+                        if (offer != null && !offer.installed) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(if (offer.pwa) R.string.install_pwa else R.string.install_page)) },
+                                leadingIcon = { Icon(InstallAppIcon, contentDescription = null) },
+                                onClick = {
+                                    menu = false
+                                    c.offerInstall()
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.desktop_site)) },
                             trailingIcon = { Checkbox(checked = c.desktop, onCheckedChange = null) },
@@ -596,6 +610,11 @@ private fun BottomBar(c: BrowserController) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.bookmarks)) }, onClick = {
                         menu = false
                         c.screen = Screen.Bookmarks
+                    })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.apps)) }, onClick = {
+                        menu = false
+                        c.refreshWebApps()
+                        c.screen = Screen.Apps
                     })
                     DropdownMenuItem(text = { Text(stringResource(R.string.sync)) }, onClick = {
                         menu = false

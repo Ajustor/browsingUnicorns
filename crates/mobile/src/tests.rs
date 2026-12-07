@@ -531,15 +531,16 @@ fn user_scripts_run_in_pages_with_their_storage() {
         .to_vec(),
     );
     let (b, host) = browser(&dir, "phone", &http);
-    // The password manager's script (the ad blocker's filters come by site).
-    assert_eq!(host.1.lock().unwrap().len(), 1);
+    // The password manager's and the web app's scripts (the ad blocker's
+    // filters come by site).
+    assert_eq!(host.1.lock().unwrap().len(), 2);
 
     assert!(b.install_user_script("not a url".into()).is_err());
     assert_eq!(b.install_user_script(url.into()).unwrap(), "Counter 2");
     let scripts = host.1.lock().unwrap().clone();
-    assert_eq!(scripts.len(), 2);
-    assert!(scripts[1].contains("GM_setValue('n', 1);"));
-    assert!(scripts[1].contains("const BRIDGE = \"android\";"));
+    assert_eq!(scripts.len(), 3);
+    assert!(scripts[2].contains("GM_setValue('n', 1);"));
+    assert!(scripts[2].contains("const BRIDGE = \"android\";"));
 
     // The page script's storage goes through `page_message`, with its own
     // token (another script's, in the same page, is not it).
@@ -551,10 +552,10 @@ fn user_scripts_run_in_pages_with_their_storage() {
             .unwrap()
             .to_owned()
     };
-    let token = token_of(&scripts[1]);
+    let token = token_of(&scripts[2]);
     let id = b.user_scripts()[0].id.clone();
     b.install_user_script(other.into()).unwrap();
-    let other_token = token_of(&host.1.lock().unwrap()[2]);
+    let other_token = token_of(&host.1.lock().unwrap()[3]);
     let tab = PageTarget::Tab { tab: 1 };
     let set = format!(r#"{{"t":"{token}","id":1,"owner":"us:{id}","op":"set","items":{{"n":1}}}}"#);
     b.page_message(tab.clone(), set);
@@ -578,7 +579,7 @@ fn user_scripts_run_in_pages_with_their_storage() {
     );
 
     b.set_user_script_enabled(id.clone(), false).unwrap();
-    assert_eq!(host.1.lock().unwrap().len(), 2);
+    assert_eq!(host.1.lock().unwrap().len(), 3);
     b.remove_user_script(id).unwrap();
     assert_eq!(b.user_scripts().len(), 1);
 }
@@ -795,7 +796,11 @@ fn sign_ins_are_offered_saved_filled_and_the_setting_drops_the_script() {
     assert!(b.general_settings().save_passwords);
     b.set_save_passwords(false).unwrap();
     assert!(!b.general_settings().save_passwords);
-    assert!(host.1.lock().unwrap().is_empty(), "no script left");
+    let left = host.1.lock().unwrap().clone();
+    assert!(
+        left.len() == 1 && left[0].contains("webapp.info"),
+        "only the web app's script left"
+    );
     b.remove_credential("https://a.com".into(), "me".into())
         .unwrap();
     assert!(b.saved_credentials().is_empty());
@@ -836,4 +841,117 @@ fn a_crashed_page_waits_and_idle_tabs_sleep() {
     let state = b.state();
     assert!(state.tabs.iter().find(|t| t.id == first).unwrap().asleep);
     assert!(!state.tabs.iter().find(|t| t.id == second).unwrap().asleep);
+}
+
+#[test]
+fn a_page_installs_as_an_app_from_its_manifest() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = Arc::new(FakeHttp::default());
+    // A 1×1 PNG: the manifest's icon.
+    let png = BASE64
+        .decode(b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
+        .unwrap();
+    http.0
+        .lock()
+        .unwrap()
+        .insert("https://mail.test/icon-192.png".into(), png);
+    let (b, host) = browser(&dir, "phone", &http);
+    b.restore_session().unwrap();
+    assert!(
+        host.1
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|s| s.contains("webapp.info") && s.contains("BUBridge")),
+        "the page script reports through the Android bridge"
+    );
+    let tab = b.state().active.unwrap();
+    b.on_load_finished(tab, "https://mail.test/inbox".into());
+    b.on_title_changed(tab, "Inbox (3) - Mail".into());
+
+    // Before the page reports: its title, the site's favicon.
+    let offer = b.app_offer(tab).unwrap();
+    assert_eq!(offer.name, "Inbox (3) - Mail");
+    assert!(!offer.pwa && !offer.installed);
+
+    let report = serde_json::json!({
+        "op": "webapp.info",
+        "url": "https://mail.test/inbox",
+        "title": "Inbox (3) - Mail",
+        "manifestUrl": "https://mail.test/manifest.json",
+        "manifest": r##"{"name":"Mail","start_url":"/?app","scope":"/","theme_color":"#1a73e8",
+            "icons":[{"src":"/icon-192.png","sizes":"192x192","type":"image/png"}]}"##,
+        "icons": [],
+        "theme": "",
+    });
+    assert_eq!(
+        b.page_message(PageTarget::Tab { tab }, report.to_string()),
+        ""
+    );
+    let offer = b.app_offer(tab).unwrap();
+    assert_eq!(offer.name, "Mail");
+    assert_eq!(offer.start_url, "https://mail.test/?app");
+    assert!(offer.pwa);
+
+    let app = b.install_app(tab, "My mail".into()).unwrap();
+    assert_eq!(app.name, "My mail");
+    assert_eq!(app.scope_url, "https://mail.test/");
+    assert_eq!(app.theme_color, Some(0x1a73e8));
+    let icon = app.icon_path.clone().expect("the manifest's icon was read");
+    assert!(std::path::Path::new(&icon).is_file());
+    assert!(b.app_offer(tab).unwrap().installed);
+    assert_eq!(b.web_apps(), vec![app.clone()]);
+
+    // Its activity reads it without the browser; its pages stay in it.
+    let data_dir = dir.path().join("phone").to_string_lossy().into_owned();
+    assert_eq!(
+        installed_web_app(data_dir.clone(), app.id.clone()),
+        Some(app.clone())
+    );
+    assert_eq!(
+        installed_web_app(data_dir.clone(), "../../etc".into()),
+        None
+    );
+    assert!(web_app_owns(
+        app.scope_url.clone(),
+        "https://mail.test/x?y".into()
+    ));
+    assert!(!web_app_owns(
+        app.scope_url.clone(),
+        "https://other.test/".into()
+    ));
+
+    b.uninstall_app(app.id.clone()).unwrap();
+    assert!(b.web_apps().is_empty());
+    assert!(!std::path::Path::new(&icon).exists());
+    assert_eq!(installed_web_app(data_dir, app.id), None);
+}
+
+#[test]
+fn private_tabs_and_other_pages_install_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = Arc::new(FakeHttp::default());
+    let (b, _host) = browser(&dir, "phone", &http);
+    b.restore_session().unwrap();
+    let private = b
+        .open_tab(Some("https://secret.test/".into()), true)
+        .unwrap();
+    b.on_load_finished(private, "https://secret.test/".into());
+    let report = r#"{"op":"webapp.info","url":"https://secret.test/","manifestUrl":"https://secret.test/m.json","manifest":"{}"}"#;
+    b.page_message(PageTarget::Tab { tab: private }, report.into());
+    assert_eq!(b.app_offer(private), None);
+    assert!(b.install_app(private, "Secret".into()).is_err());
+
+    // A report of another site (a frame's) is not the page's.
+    let tab = b.open_tab(Some("https://a.test/".into()), false).unwrap();
+    b.on_load_finished(tab, "https://a.test/".into());
+    b.page_message(PageTarget::Tab { tab }, report.replace("secret", "evil"));
+    let offer = b.app_offer(tab).unwrap();
+    assert!(!offer.pwa);
+    assert_eq!(offer.start_url, "https://a.test/");
+
+    // Without any icon that loads, it installs all the same (the app draws one).
+    let app = b.install_app(tab, String::new()).unwrap();
+    assert_eq!(app.name, "a.test");
+    assert_eq!(app.icon_path, None);
 }
