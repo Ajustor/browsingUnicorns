@@ -184,6 +184,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_sign_in_reported_by_a_tab_s_page_is_offered() {
+        use crate::ports::{EngineEvent, PageReport, PageSource};
+        let (_, mut b, id) = signed_in_browser();
+        let sign_in = || PageReport::SignIn {
+            username: "me".into(),
+            password: "pw".into(),
+        };
+        b.handle(EngineEvent::PageReport {
+            from: PageSource::Panel,
+            report: sign_in(),
+        })
+        .unwrap();
+        assert!(b.pending_credential().is_none(), "only a tab's page");
+        b.handle(EngineEvent::PageReport {
+            from: PageSource::Tab(id),
+            report: sign_in(),
+        })
+        .unwrap();
+        assert_eq!(b.pending_credential().unwrap().username, "me");
+    }
+
+    #[test]
     fn typed_sign_ins_are_offered_saved_and_filled_in() {
         let (store, mut b, id) = signed_in_browser();
         b.offer_credential(id, "me", "");

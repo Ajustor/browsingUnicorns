@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use domain::{
     AppManifest, Bookmarks, BrowsingHistory, Credentials, DeviceId, DeviceRecord, Extension,
-    ExtensionId, Extensions, IconCandidate, ProfileId, SeenCookies, SessionSnapshot, Settings,
-    SiteCookie, TabId, Timestamp, UserScript, UserScriptId, UserScripts, Visit, WebAddress, WebApp,
-    WebAppId,
+    ExtensionId, Extensions, IconCandidate, PageAppInfo, ProfileId, SeenCookies, SessionSnapshot,
+    Settings, SiteCookie, TabId, Timestamp, UserScript, UserScriptId, UserScripts, Visit,
+    WebAddress, WebApp, WebAppId,
 };
 
 /// Where pages are drawn, in physical pixels relative to the window's client
@@ -180,6 +180,11 @@ pub enum EngineEvent {
     NewTabRequested {
         opener: Option<TabId>,
         address: WebAddress,
+    },
+    /// What one of the browser's own page scripts reported, read.
+    PageReport {
+        from: PageSource,
+        report: PageReport,
     },
     /// A message of the scripts the browser runs in pages (extension
     /// storage, messages...), for the presentation to answer.
@@ -529,4 +534,28 @@ pub trait BrowserImports: Send + Sync {
     fn bookmarks_file(&self, file: &Path) -> Result<Vec<ImportedBookmark>, ImportError>;
     /// Passwords exported as a CSV file.
     fn passwords_file(&self, file: &Path) -> Result<Vec<ImportedLogin>, ImportError>;
+}
+
+/// What the browser's own page scripts report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PageReport {
+    /// What the page offers to be installed as an application.
+    AppInfo(Box<PageAppInfo>),
+    /// A sign-in was sent (the password may be empty: a user name typed on
+    /// a first step).
+    SignIn { username: String, password: String },
+    /// A browser shortcut typed in the page (WebKit leaves them to it).
+    Shortcut(PageShortcut),
+    /// Where a video is: a tab put to sleep starts it again there.
+    MediaPosition { address: WebAddress, seconds: u32 },
+    /// The page got the keyboard (WebKit, where the web view doesn't say).
+    Focused,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageShortcut {
+    /// Ctrl/Cmd+F.
+    Find,
+    /// Ctrl/Cmd+P.
+    Print,
 }

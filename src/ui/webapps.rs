@@ -12,7 +12,6 @@ use domain::{
 };
 use egui::{Color32, RichText};
 use egui_phosphor::regular as icon;
-use infrastructure::page_scripts::webapp;
 use infrastructure::profiles::ProfileDirs;
 
 use super::command::Command;
@@ -102,17 +101,9 @@ impl WebAppsUi {
         std::thread::spawn(move || manager.refresh_launchers(&apps));
     }
 
-    /// A page's report (its page script's message), when `body` is one.
-    /// True when it was.
-    pub fn page_message(&mut self, from: TabId, body: &str) -> bool {
-        if !body.contains(webapp::INFO_OP) {
-            return false;
-        }
-        let Some(info) = webapp::info(body) else {
-            return false;
-        };
+    /// What the page of tab `from` reported it offers.
+    pub fn page_report(&mut self, from: TabId, info: PageAppInfo) {
         self.pages.insert(from, info);
-        true
     }
 
     /// Forgets the pages of the tabs closed.
@@ -750,23 +741,5 @@ mod tests {
         assert!(same_page("https://a.com/x#sent", &address));
         assert!(same_page("https://a.com/x", &address));
         assert!(!same_page("https://a.com/y", &address));
-    }
-
-    #[test]
-    fn reports_are_read_from_the_page_messages() {
-        let mut ui = WebAppsUi::new(
-            None,
-            ProfileId::default_profile(),
-            infrastructure::webapps::mobile_manager(
-                std::path::PathBuf::new(),
-                std::sync::Arc::new(|_: &str| Err("offline".into())),
-            ),
-            None,
-            false,
-        );
-        let tab = TabId::new(1);
-        assert!(!ui.page_message(tab, r#"{"op":"page.focused"}"#));
-        assert!(ui.page_message(tab, r#"{"op":"webapp.info","url":"https://a.com/"}"#));
-        assert_eq!(ui.pages[&tab].url, "https://a.com/");
     }
 }

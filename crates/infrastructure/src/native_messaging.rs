@@ -87,6 +87,11 @@ pub fn read_manifest(file: &Path, name: &str) -> Result<HostManifest, String> {
 /// Where host `name` declares itself, in Chrome's order (Edge's and
 /// Chromium's places too: hosts often register for several browsers).
 fn manifest_files(name: &str) -> Vec<PathBuf> {
+    // Nothing to fill on Android, nor on Windows without the desktop.
+    #[cfg_attr(
+        any(target_os = "android", all(windows, not(feature = "desktop"))),
+        allow(unused_mut)
+    )]
     let mut files = Vec::new();
     #[cfg(all(windows, feature = "desktop"))]
     {

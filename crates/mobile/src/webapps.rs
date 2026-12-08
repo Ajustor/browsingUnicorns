@@ -9,7 +9,6 @@ use std::path::Path;
 use application::WebAppManager;
 use application::ports::Repository;
 use domain::{PageAppInfo, Proposal, TabId, WebAddress, WebApp, WebAppId, WebApps};
-use infrastructure::page_scripts::webapp;
 use infrastructure::webapps::WebAppFiles;
 
 use crate::{MobileBrowser, MobileError, PageTarget};
@@ -80,12 +79,9 @@ pub fn web_app_owns(scope_url: String, url: String) -> bool {
 }
 
 impl MobileBrowser {
-    /// A page's report of what it offers (`webapp.info`), kept for its tab;
-    /// `false` for any other message. Private tabs install nothing.
-    pub(crate) fn web_app_message(&self, from: &PageTarget, message: &str) -> bool {
-        let Some(info) = webapp::info(message) else {
-            return false;
-        };
+    /// What `from`'s page reported it offers, kept for its tab. Private
+    /// tabs install nothing.
+    pub(crate) fn web_app_report(&self, from: &PageTarget, info: PageAppInfo) {
         if let PageTarget::Tab { tab } = from {
             let private = self
                 .lock()
@@ -98,7 +94,6 @@ impl MobileBrowser {
                 self.app_pages_lock().insert(*tab, info);
             }
         }
-        true
     }
 
     /// What installing `tab`'s page would make: from what the page

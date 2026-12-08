@@ -365,11 +365,9 @@ fn base_builder<'a>(
             // message source (the top document), WebKit's frame (macOS) or
             // view (Linux) address.
             let url = request.uri().to_string();
-            emit(EngineEvent::PageMessage {
-                from: source.clone(),
-                url: (!url.is_empty()).then_some(url),
-                body: request.into_body(),
-            });
+            if let Some(event) = page_event(source.clone(), Some(url), request.into_body()) {
+                emit(event);
+            }
         });
     match server {
         Some(server) if register => {
@@ -1210,11 +1208,9 @@ impl WebEngine for WryEngine {
             let frames = crate::webview2_frames::Frames::default();
             if let Err(e) =
                 crate::webview2_frames::attach(&view, frames.clone(), move |url, body| {
-                    on_frame_message(EngineEvent::PageMessage {
-                        from: PageSource::Tab(tab),
-                        url: Some(url),
-                        body,
-                    });
+                    if let Some(event) = page_event(PageSource::Tab(tab), Some(url), body) {
+                        on_frame_message(event);
+                    }
                 })
             {
                 log::warn!("frames of tab {tab}: {e}");
@@ -1754,6 +1750,23 @@ impl WebEngine for WryEngine {
             }
             Err(e) => log::warn!("panel: {e}"),
         }
+    }
+}
+
+/// The event of a page script's message from `from`: what the browser's
+/// own scripts report, read; the others as they came (for the hub). `None`
+/// for a report with nothing to act on. `url`: the document that sent it,
+/// as the web view tells (empty: it does not).
+fn page_event(from: PageSource, url: Option<String>, body: String) -> Option<EngineEvent> {
+    use crate::page_scripts::reports::{Read, read};
+    match read(&body) {
+        Read::Report(report) => Some(EngineEvent::PageReport { from, report }),
+        Read::Dropped => None,
+        Read::Other => Some(EngineEvent::PageMessage {
+            from,
+            url: url.filter(|u| !u.is_empty()),
+            body,
+        }),
     }
 }
 

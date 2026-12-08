@@ -4,7 +4,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use application::ports::ExtensionSource;
+use application::ports::{EngineEvent, ExtensionSource, PageReport};
 use domain::{ExtensionId, Request, ResourceType, UserScriptId, Verdict};
 use infrastructure::extensions::extension_dir;
 
@@ -226,12 +226,26 @@ impl MobileBrowser {
     /// A message of the page scripts of `from` (`BUBridge.call`). The
     /// answer comes back through `WebViewHost::post_to_page`.
     pub fn page_message(&self, from: PageTarget, message: String) -> String {
-        if self.credential_message(&from, &message) || self.web_app_message(&from, &message) {
-            return String::new();
-        }
+        use infrastructure::page_scripts::reports::{Read, read};
         let Some(source) = from.source() else {
             return String::new();
         };
+        match read(&message) {
+            Read::Report(PageReport::AppInfo(info)) => {
+                self.web_app_report(&from, *info);
+                return String::new();
+            }
+            // The browser acts on the others (a sign-in to save...).
+            Read::Report(report) => {
+                let _ = self.lock().browser.handle(EngineEvent::PageReport {
+                    from: source,
+                    report,
+                });
+                return String::new();
+            }
+            Read::Dropped => return String::new(),
+            Read::Other => {}
+        }
         let extensions = self.extensions_lock().extensions().clone();
         let mut hub = self.hub_lock();
         let mut inner = self.lock();

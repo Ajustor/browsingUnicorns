@@ -23,6 +23,7 @@ use crate::user_scripts::read_code;
 pub mod credentials;
 pub mod focus;
 pub mod media;
+pub mod reports;
 pub mod webapp;
 
 const RUNTIME: &str = include_str!("runtime.js");

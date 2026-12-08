@@ -3,8 +3,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use application::Browser;
-use application::ports::{EngineEvent, PageSource, Viewport, WebEngine as _};
-use domain::{GroupId, TabId, WebAddress};
+use application::ports::{
+    EngineEvent, PageReport, PageShortcut, PageSource, Viewport, WebEngine as _,
+};
+use domain::{GroupId, TabId};
 use egui::{CentralPanel, Frame, ViewportCommand};
 use infrastructure::{PrivateDataDir, WryEngine};
 use updater::ExitAction;
@@ -380,55 +382,30 @@ impl BrowserApp {
 
     fn drain_engine_events(&mut self) {
         while let Ok(event) = self.events.try_recv() {
-            if let EngineEvent::PageMessage { from, url, body } = &event {
-                // What a page offers to be installed as an application.
-                if let PageSource::Tab(tab) = from
-                    && self.webapps.page_message(*tab, body)
-                {
-                    continue;
-                }
-                // The password manager's page script: a sign-in was sent
-                // (in the top frame: only its script there has the token).
-                if infrastructure::page_scripts::credentials::is_report(body) {
-                    if let Some((username, password)) =
-                        infrastructure::page_scripts::credentials::submitted(body)
-                        && let PageSource::Tab(tab) = from
-                        && !self.is_private()
-                    {
-                        self.browser.offer_credential(*tab, &username, &password);
-                    }
-                    continue;
-                }
-                // Ctrl/Cmd+F, Ctrl/Cmd+P typed in a page (WebKit leaves them).
-                if let Some(key) = infrastructure::page_scripts::focus::shortcut(body) {
-                    self.run(match key {
-                        'f' => Command::OpenFind,
-                        _ => Command::Print,
-                    });
-                    continue;
-                }
-                // Where a YouTube video is: a tab put to sleep starts it
-                // again there.
-                if let Some((url, seconds)) = infrastructure::page_scripts::media::position(body) {
-                    if let PageSource::Tab(tab) = from
-                        && let Ok(address) = WebAddress::parse(&url)
-                    {
-                        self.browser.media_position(*tab, address, seconds);
-                    }
-                    continue;
-                }
-                // A page got the keyboard (WebKit, where the web view
-                // doesn't say): as WebView2's own focus event.
-                if infrastructure::page_scripts::focus::focused(body) {
-                    if let PageSource::Tab(tab) = from {
-                        self.page_focused = true;
-                        if let Err(e) = self.browser.handle(EngineEvent::PageFocused { tab: *tab })
-                        {
-                            self.report(e);
+            // What the browser's page scripts reported: the browser acts
+            // on it; what is offered and the shortcuts are the window's.
+            if let EngineEvent::PageReport { from, report } = &event {
+                match report {
+                    PageReport::AppInfo(info) => {
+                        if let PageSource::Tab(tab) = from {
+                            self.webapps.page_report(*tab, (**info).clone());
                         }
+                        continue;
                     }
-                    continue;
+                    PageReport::Shortcut(key) => {
+                        self.run(match key {
+                            PageShortcut::Find => Command::OpenFind,
+                            PageShortcut::Print => Command::Print,
+                        });
+                        continue;
+                    }
+                    // Nothing of a private window is saved.
+                    PageReport::SignIn { .. } if self.is_private() => continue,
+                    PageReport::Focused => self.page_focused = true,
+                    PageReport::SignIn { .. } | PageReport::MediaPosition { .. } => {}
                 }
+            }
+            if let EngineEvent::PageMessage { from, url, body } = &event {
                 let mut host = BrowserHub {
                     browser: &mut self.browser,
                     extensions: self.extensions.extensions(),
