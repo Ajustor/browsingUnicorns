@@ -93,6 +93,12 @@ fn remove(path: &Path) -> io::Result<()> {
     }
 }
 
+impl application::ports::ProtectedMedia for DrmReset {
+    fn reset_at_next_start(&self) -> Result<(), String> {
+        self.request().map_err(|e| e.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -55,6 +55,10 @@ pub use webapps::WebAppsUi;
 
 pub use app::{AddOns, BrowserApp, ExitSlot, Services};
 
+/// Something kept until the window closes (a lock, a folder deleted
+/// then), whatever it is.
+pub type Guard = Box<dyn std::any::Any>;
+
 pub const APP_NAME: &str = "Browsing Unicorns";
 
 /// [`infrastructure::builtin_extensions`], looked up once (an environment

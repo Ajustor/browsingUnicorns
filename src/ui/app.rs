@@ -8,7 +8,7 @@ use application::ports::{
 };
 use domain::{GroupId, TabId};
 use egui::{CentralPanel, Frame, ViewportCommand};
-use infrastructure::{PrivateDataDir, WryEngine};
+use infrastructure::WryEngine;
 use updater::ExitAction;
 
 use super::blocker::BlockerRunner;
@@ -88,7 +88,7 @@ pub struct BrowserApp {
     find_bar: super::find_bar::FindBar,
     close_requested: bool,
     /// The DRM data this window can reset (Windows, the profile's window).
-    drm: Option<infrastructure::DrmReset>,
+    drm: Option<Box<dyn application::ports::ProtectedMedia>>,
     /// Started again once closed (a DRM reset).
     relaunch: bool,
     /// Wakes the window when GTK has work (`None` inside: couldn't start).
@@ -99,7 +99,7 @@ pub struct BrowserApp {
     services: Services,
     /// A private window's web view data. Last: dropped (deleted) after the
     /// web views.
-    private_data: Option<PrivateDataDir>,
+    private_data: Option<super::Guard>,
 }
 
 /// Extensions, user scripts and the storage of their page scripts.
@@ -108,6 +108,8 @@ pub struct BrowserApp {
 pub struct Services {
     /// Other browsers and their exported files.
     pub imports: std::sync::Arc<dyn application::ports::BrowserImports>,
+    /// The browser's other windows.
+    pub windows: std::sync::Arc<dyn application::ports::Windows>,
 }
 
 pub struct AddOns {
@@ -139,9 +141,9 @@ impl BrowserApp {
         add_ons: AddOns,
         profiles: ProfilesRunner,
         exit_slot: ExitSlot,
-        private_data: Option<PrivateDataDir>,
+        private_data: Option<super::Guard>,
         default_browser: super::default_browser::DefaultBrowser,
-        drm: Option<infrastructure::DrmReset>,
+        drm: Option<Box<dyn application::ports::ProtectedMedia>>,
         favicons_dir: Option<std::path::PathBuf>,
         webapps: super::webapps::WebAppsUi,
         services: Services,

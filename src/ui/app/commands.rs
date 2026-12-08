@@ -55,12 +55,12 @@ impl BrowserApp {
             Command::ClearBrowsingData(what) => self.clear_browsing_data(what),
             Command::ResetDrm => {
                 let Some(drm) = &self.drm else { return };
-                match drm.request() {
+                match drm.reset_at_next_start() {
                     Ok(()) => {
                         self.relaunch = true;
                         self.close_requested = true;
                     }
-                    Err(e) => self.report(i18n::notices::drm_reset_failed(&e.to_string())),
+                    Err(e) => self.report(i18n::notices::drm_reset_failed(&e)),
                 }
                 return;
             }
@@ -165,7 +165,10 @@ impl BrowserApp {
                 return self.report_err(r);
             }
             Command::OpenPrivateWindow => {
-                let r = infrastructure::profiles::open_private_window(&self.profiles.current().id)
+                let r = self
+                    .services
+                    .windows
+                    .private(&self.profiles.current().id)
                     .map_err(|e| i18n::notices::private_window_failed(&e));
                 return self.report_err(r);
             }
@@ -281,20 +284,14 @@ impl BrowserApp {
     /// in a private window (a new one would not share its cookies), nor for
     /// the last tab.
     fn detach_tab(&mut self, id: TabId, geometry: [f32; 4]) -> Result<(), String> {
-        let session = self.browser.session();
-        if self.is_private() || session.len() < 2 {
+        if self.is_private() {
             return Ok(());
         }
-        let Some(address) = session.tab(id).and_then(|t| t.address()) else {
-            return Ok(());
-        };
-        infrastructure::profiles::open_tab_window(
-            &self.profiles.current().id,
-            address.as_str(),
-            geometry,
-        )
-        .map_err(|e| i18n::notices::new_window_failed(&e))?;
-        self.browser.close_tab(id);
+        let windows = self.services.windows.clone();
+        let profile = self.profiles.current().id.clone();
+        self.browser
+            .detach_tab(id, |address| windows.tab(&profile, address, geometry))
+            .map_err(|e| i18n::notices::new_window_failed(&e))?;
         Ok(())
     }
 

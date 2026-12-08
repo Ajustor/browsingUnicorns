@@ -559,3 +559,49 @@ pub enum PageShortcut {
     /// Ctrl/Cmd+P.
     Print,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowError(pub String);
+
+impl fmt::Display for WindowError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for WindowError {}
+
+/// Opens the browser's other windows (on the desktop, each its own
+/// process).
+pub trait Windows: Send + Sync {
+    /// A window of `profile`.
+    fn profile(&self, profile: &ProfileId) -> Result<(), WindowError>;
+    /// A private window on `profile`.
+    fn private(&self, profile: &ProfileId) -> Result<(), WindowError>;
+    /// A window of `profile` holding the page `address` alone (a tab
+    /// detached), at `geometry` (x, y, width, height).
+    fn tab(
+        &self,
+        profile: &ProfileId,
+        address: &WebAddress,
+        geometry: [f32; 4],
+    ) -> Result<(), WindowError>;
+    /// A window of application `app`, on `address` (one of its pages) or
+    /// its start.
+    fn app(
+        &self,
+        profile: &ProfileId,
+        app: &WebAppId,
+        address: Option<&WebAddress>,
+    ) -> Result<(), WindowError>;
+    /// `address` in the browser's window of `profile` (handed to it when one
+    /// runs).
+    fn in_browser(&self, profile: &ProfileId, address: &WebAddress) -> Result<(), WindowError>;
+}
+
+/// The data of protected videos (DRM licenses), which a corrupt store
+/// keeps from playing.
+pub trait ProtectedMedia: Send + Sync {
+    /// Has it reset at the next start (the web engine holds it now).
+    fn reset_at_next_start(&self) -> Result<(), String>;
+}

@@ -12,7 +12,6 @@ use domain::{
 };
 use egui::{Color32, RichText};
 use egui_phosphor::regular as icon;
-use infrastructure::profiles::ProfileDirs;
 
 use super::command::Command;
 use super::panel_kit::{self, empty_state, icon_button, list_row, primary_button};
@@ -45,7 +44,7 @@ pub struct WebAppsUi {
     pub app: Option<WebApp>,
     profile: ProfileId,
     manager: WebAppManager,
-    dirs: Option<ProfileDirs>,
+    windows: std::sync::Arc<dyn application::ports::Windows>,
     /// Off in a private window.
     enabled: bool,
     installed: WebApps,
@@ -61,7 +60,7 @@ impl WebAppsUi {
         app: Option<WebApp>,
         profile: ProfileId,
         manager: WebAppManager,
-        dirs: Option<ProfileDirs>,
+        windows: std::sync::Arc<dyn application::ports::Windows>,
         enabled: bool,
     ) -> Self {
         let installed = if enabled {
@@ -73,7 +72,7 @@ impl WebAppsUi {
             app,
             profile,
             manager,
-            dirs,
+            windows,
             enabled,
             installed,
             pages: HashMap::new(),
@@ -211,9 +210,7 @@ impl WebAppsUi {
                 Ok(Ok(app)) => {
                     self.reload();
                     // Opened at once, as an installed app is.
-                    if let Err(e) =
-                        infrastructure::profiles::open_app_window(&self.profile, &app.id, None)
-                    {
+                    if let Err(e) = self.windows.app(&self.profile, &app.id, None) {
                         log::warn!("{}", i18n::apps::open_failed(&e));
                     }
                     (
@@ -282,17 +279,16 @@ impl WebAppsUi {
 
     /// Opens application `id` in its window.
     pub fn open(&self, id: &WebAppId) -> Result<(), String> {
-        infrastructure::profiles::open_app_window(&self.profile, id, None)
+        self.windows
+            .app(&self.profile, id, None)
             .map_err(|e| i18n::apps::open_failed(&e))
     }
 
     /// Opens `address` in the browser's window of the profile (an
     /// application's link out of it).
     pub fn open_in_browser(&self, address: &WebAddress) -> Result<(), String> {
-        let Some(dirs) = &self.dirs else {
-            return Ok(());
-        };
-        infrastructure::profiles::open_in_browser(dirs, &self.profile, address.as_str())
+        self.windows
+            .in_browser(&self.profile, address)
             .map_err(|e| i18n::notices::new_window_failed(&e))
     }
 
@@ -303,12 +299,9 @@ impl WebAppsUi {
             return Ok(());
         };
         if app.in_scope(address) {
-            infrastructure::profiles::open_app_window(
-                &self.profile,
-                &app.id,
-                Some(address.as_str()),
-            )
-            .map_err(|e| i18n::apps::open_failed(&e))
+            self.windows
+                .app(&self.profile, &app.id, Some(address))
+                .map_err(|e| i18n::apps::open_failed(&e))
         } else {
             self.open_in_browser(address)
         }

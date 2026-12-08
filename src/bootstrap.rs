@@ -346,11 +346,13 @@ pub fn build(
     } else {
         DefaultBrowser::inert()
     };
+    let windows: Arc<dyn application::ports::Windows> =
+        Arc::new(infrastructure::profiles::ProcessWindows { dirs: dirs.clone() });
     let webapps = WebAppsUi::new(
         app,
         current.clone(),
         web_app_manager(&profile_dir, &current),
-        Some(dirs.clone()),
+        windows.clone(),
         !args.private,
     );
     // The browser moved (an AppImage downloaded again elsewhere): the
@@ -380,16 +382,21 @@ pub fn build(
             hub,
             blocker,
         },
-        ProfilesRunner::new(profiles, lock),
+        ProfilesRunner::new(
+            profiles,
+            lock.map(|l| Box::new(l) as crate::ui::Guard),
+            windows.clone(),
+        ),
         exit_slot,
-        private_data,
+        private_data.map(|d| Box::new(d) as crate::ui::Guard),
         default_browser,
-        drm,
+        drm.map(|d| Box::new(d) as Box<dyn application::ports::ProtectedMedia>),
         // The sites' icons, for the tabs asleep; none kept for a private one.
         (!args.private).then(|| profile_dir.join("favicons")),
         webapps,
         Services {
             imports: Arc::new(infrastructure::browser_import::LocalBrowsers),
+            windows,
         },
     ))
 }
