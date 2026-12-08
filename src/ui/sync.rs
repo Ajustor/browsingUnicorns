@@ -71,7 +71,7 @@ impl SyncRunner {
 
     fn joined(&mut self) {
         self.state = RoundState::Never;
-        self.schedule.now(Instant::now());
+        self.schedule.restart(Instant::now());
     }
 
     /// Leaves the group: this device's record is removed from the relay (in

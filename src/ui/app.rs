@@ -401,7 +401,11 @@ impl BrowserApp {
                     }
                     // Nothing of a private window is saved.
                     PageReport::SignIn { .. } if self.is_private() => continue,
-                    PageReport::Focused => self.page_focused = true,
+                    PageReport::Focused => {
+                        if let PageSource::Tab(_) = from {
+                            self.page_focused = true;
+                        }
+                    }
                     PageReport::SignIn { .. } | PageReport::MediaPosition { .. } => {}
                 }
             }

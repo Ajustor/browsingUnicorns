@@ -180,8 +180,13 @@ fn without_any_icon_the_fallback_then_an_error() {
         manager.load().get(&WebAppId::of(&addr("https://b.com/"))),
         None
     );
-    // Without a fallback (Android): installed, without an icon.
-    manager.install(&other, &[], None).unwrap();
+    // Without a fallback (Android, which has no launchers): installed,
+    // without an icon.
+    let android = mobile_manager(
+        dir.path().join("profile"),
+        Arc::new(|_: &str| Err("offline".into())),
+    );
+    android.install(&other, &[], None).unwrap();
     assert!(manager.load().get(&other.id).is_some());
     assert!(!files.icon(&other.id).exists());
 }

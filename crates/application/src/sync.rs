@@ -151,10 +151,18 @@ impl SyncSchedule {
         self.last_round = Some(now);
     }
 
-    /// The next round may start right away (asked for, or a new group).
+    /// The next round may start right away (asked for), once the one
+    /// running is over.
     pub fn now(&mut self, now: Instant) {
         self.last_round = None;
         self.not_before = now;
+    }
+
+    /// A new group: its first round right away, whatever the old group's
+    /// round still running does.
+    pub fn restart(&mut self, now: Instant) {
+        self.now(now);
+        self.running = false;
     }
 }
 
@@ -252,6 +260,11 @@ mod tests {
         assert_eq!(s.next_check(later, true), Some(Duration::from_secs(1)));
         s.now(t);
         assert!(s.is_due(t, false));
+        s.started();
+        s.now(t);
+        assert!(!s.is_due(t, false), "asked for: after the one running");
+        s.restart(t);
+        assert!(s.is_due(t, false), "a new group: right away");
     }
 
     /// A group kept in memory; its store is `store`.

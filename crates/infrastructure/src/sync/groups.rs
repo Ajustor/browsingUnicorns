@@ -16,7 +16,13 @@ pub struct SyncGroupsFile {
     device_name: String,
     relay_url: String,
     store_for: StoreFor,
-    config: Mutex<Option<SyncConfig>>,
+    /// The group joined, and its store (made once).
+    joined: Mutex<Option<Joined>>,
+}
+
+struct Joined {
+    config: SyncConfig,
+    store: Arc<dyn SyncStore>,
 }
 
 impl SyncGroupsFile {
@@ -26,13 +32,16 @@ impl SyncGroupsFile {
         relay_url: String,
         store_for: StoreFor,
     ) -> Self {
-        let config = Mutex::new(file.load());
+        let joined = file.load().map(|config| Joined {
+            store: store_for(config.key.clone(), &config.relay_url),
+            config,
+        });
         Self {
             file,
             device_name,
             relay_url,
             store_for,
-            config,
+            joined: Mutex::new(joined),
         }
     }
 
@@ -52,8 +61,8 @@ impl SyncGroupsFile {
         )
     }
 
-    fn config(&self) -> std::sync::MutexGuard<'_, Option<SyncConfig>> {
-        self.config.lock().unwrap_or_else(PoisonError::into_inner)
+    fn joined(&self) -> std::sync::MutexGuard<'_, Option<Joined>> {
+        self.joined.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -68,7 +77,7 @@ fn group(config: &SyncConfig) -> SyncGroup {
 
 impl SyncGroups for SyncGroupsFile {
     fn current(&self) -> Option<SyncGroup> {
-        self.config().as_ref().map(group)
+        self.joined().as_ref().map(|j| group(&j.config))
     }
 
     fn join(&self, code: Option<&str>) -> Result<SyncGroup, SyncError> {
@@ -87,19 +96,20 @@ impl SyncGroups for SyncGroupsFile {
             .save(&config)
             .map_err(|e| SyncError(e.to_string()))?;
         let joined = group(&config);
-        *self.config() = Some(config);
+        *self.joined() = Some(Joined {
+            store: (self.store_for)(config.key.clone(), &config.relay_url),
+            config,
+        });
         Ok(joined)
     }
 
     fn forget(&self) -> Result<(), SyncError> {
-        *self.config() = None;
+        *self.joined() = None;
         self.file.delete().map_err(|e| SyncError(e.to_string()))
     }
 
     fn store(&self) -> Option<Arc<dyn SyncStore>> {
-        let config = self.config();
-        let config = config.as_ref()?;
-        Some((self.store_for)(config.key.clone(), &config.relay_url))
+        self.joined().as_ref().map(|j| j.store.clone())
     }
 }
 
