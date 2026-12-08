@@ -21,13 +21,12 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use application::sync::sync_round;
 use application::{Browser, ExtensionManager, Target, UserScriptManager};
-use domain::{RuleSet, Settings, TabId, WebAddress, WebApps, allowlisted};
+use domain::{PageAppInfo, RuleSet, Settings, TabId, WebAddress, WebApps, allowlisted};
 use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerPolicy};
 use infrastructure::extension_hub::{BrowserHub, Hub};
 use infrastructure::extension_server::{ExtensionServer, Origins};
 use infrastructure::extensions::ExtensionFolder;
 use infrastructure::page_scripts::Bridge;
-use infrastructure::page_scripts::webapp::PageAppInfo;
 use infrastructure::script_storage::{ScriptStorage, new_token};
 use infrastructure::sync::{
     EncryptedSyncStore, SyncConfig, SyncConfigFile, SyncKey, new_device_id,
@@ -224,6 +223,7 @@ pub struct MobileBrowser {
     app_pages: Mutex<HashMap<u64, PageAppInfo>>,
     /// The installed applications. Never held while taking another lock.
     web_apps: Mutex<WebApps>,
+    web_app_manager: application::WebAppManager,
 }
 
 fn parse(url: &str) -> Result<WebAddress, MobileError> {
@@ -460,6 +460,7 @@ impl MobileBrowser {
         hub.set_blocker(blocker.clone());
         let sync_file = SyncConfigFile::new(dir.join("sync.json"));
         let sync = sync_file.load();
+        let web_app_manager = webapps::manager(&dir, http.clone());
         Arc::new(Self {
             inner: Mutex::new(Inner {
                 browser,
@@ -481,7 +482,8 @@ impl MobileBrowser {
             http,
             relay_url: relay_url.unwrap_or_else(|| DEFAULT_RELAY.to_owned()),
             device_name,
-            web_apps: Mutex::new(webapps::load(&dir)),
+            web_apps: Mutex::new(webapps::load(&web_app_manager)),
+            web_app_manager,
             data_dir: dir,
             app_pages: Mutex::default(),
         })

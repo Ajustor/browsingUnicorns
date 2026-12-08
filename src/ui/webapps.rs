@@ -4,16 +4,16 @@
 //! profile's cookies).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use application::Target;
-use domain::{ProfileId, Session, Tab, TabId, WebAddress, WebApp, WebAppId, WebApps};
+use application::{Target, WebAppManager};
+use domain::{
+    PageAppInfo, ProfileId, Proposal, Session, Tab, TabId, WebAddress, WebApp, WebAppId, WebApps,
+};
 use egui::{Color32, RichText};
 use egui_phosphor::regular as icon;
-use infrastructure::page_scripts::webapp::{self, PageAppInfo};
+use infrastructure::page_scripts::webapp;
 use infrastructure::profiles::ProfileDirs;
-use infrastructure::webapps::{Installer, Launch, Proposal, WebAppFiles, propose};
 
 use super::command::Command;
 use super::panel_kit::{self, empty_state, icon_button, list_row, primary_button};
@@ -45,7 +45,7 @@ pub struct WebAppsUi {
     /// The application this window is (`--app`); `None` in the browser.
     pub app: Option<WebApp>,
     profile: ProfileId,
-    profile_dir: PathBuf,
+    manager: WebAppManager,
     dirs: Option<ProfileDirs>,
     /// Off in a private window.
     enabled: bool,
@@ -61,19 +61,19 @@ impl WebAppsUi {
     pub fn new(
         app: Option<WebApp>,
         profile: ProfileId,
-        profile_dir: PathBuf,
+        manager: WebAppManager,
         dirs: Option<ProfileDirs>,
         enabled: bool,
     ) -> Self {
         let installed = if enabled {
-            WebAppFiles::new(&profile_dir).load()
+            manager.load()
         } else {
             WebApps::default()
         };
         Self {
             app,
             profile,
-            profile_dir,
+            manager,
             dirs,
             enabled,
             installed,
@@ -86,20 +86,8 @@ impl WebAppsUi {
     /// Reads the list again (another window installed or removed one).
     pub fn reload(&mut self) {
         if self.enabled {
-            self.installed = WebAppFiles::new(&self.profile_dir).load();
+            self.installed = self.manager.load();
             self.icons.clear();
-        }
-    }
-
-    fn installer(&self) -> Installer {
-        Installer {
-            files: WebAppFiles::new(&self.profile_dir),
-            launch: Launch {
-                exe: infrastructure::profiles::self_exe().unwrap_or_default(),
-                profile: self.profile.clone(),
-            },
-            download: infrastructure::extensions::ureq_download(),
-            launchers: None,
         }
     }
 
@@ -109,9 +97,9 @@ impl WebAppsUi {
         if !self.enabled || self.installed.items().is_empty() {
             return;
         }
-        let installer = self.installer();
+        let manager = self.manager.clone();
         let apps = self.installed.clone();
-        std::thread::spawn(move || installer.refresh(&apps));
+        std::thread::spawn(move || manager.refresh_launchers(&apps));
     }
 
     /// A page's report (its page script's message), when `body` is one.
@@ -167,21 +155,12 @@ impl WebAppsUi {
             title: tab.display_title().to_owned(),
             ..PageAppInfo::default()
         });
-        let download = infrastructure::extensions::ureq_download();
+        let manager = self.manager.clone();
         let (send, receive) = channel();
+        // The page could not fetch its manifest (refused by its own rules):
+        // downloaded, without its cookies, off the window's thread.
         std::thread::spawn(move || {
-            // The page could not fetch its manifest (refused by its own
-            // rules): downloaded here, without its cookies.
-            let fetched = if info.manifest.is_empty() && info.has_manifest() {
-                download(&info.manifest_url)
-                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                    .map_err(|e| log::info!("manifest {}: {e}", info.manifest_url))
-                    .ok()
-            } else {
-                None
-            };
-            let manifest = fetched.as_deref().or(Some(info.manifest.as_str()));
-            let _ = send.send(propose(&address, &info, manifest));
+            let _ = send.send(manager.propose(&address, &info));
         });
         self.dialog = Some(Dialog::Reading(receive));
     }
@@ -282,11 +261,14 @@ impl WebAppsUi {
     fn install(&self, proposal: &Proposal, name: &str) -> Dialog {
         let app = proposal.app(name);
         let icons = proposal.icons.clone();
-        let installer = self.installer();
+        let manager = self.manager.clone();
         let (send, done) = channel();
         let name = app.name.clone();
         std::thread::spawn(move || {
-            let result = installer.install(&app, &icons, FALLBACK_ICON).map(|()| app);
+            let result = manager
+                .install(&app, &icons, Some(FALLBACK_ICON))
+                .map(|()| app)
+                .map_err(|e| e.to_string());
             let _ = send.send(result);
         });
         Dialog::Installing { name, done }
@@ -300,9 +282,9 @@ impl WebAppsUi {
             .or(self.app.as_ref().filter(|a| &a.id == id))
             .map(|a| a.name.clone())
             .unwrap_or_default();
-        self.installer()
+        self.manager
             .uninstall(id)
-            .map_err(|e| i18n::apps::uninstall_failed(&e))?;
+            .map_err(|e| i18n::apps::uninstall_failed(&e.to_string()))?;
         self.reload();
         Ok(name)
     }
@@ -343,11 +325,11 @@ impl WebAppsUi {
 
     /// The icon of application `id`.
     pub fn icon(&mut self, ctx: &egui::Context, id: &WebAppId) -> Option<egui::TextureId> {
-        let dir = &self.profile_dir;
+        let manager = &self.manager;
         self.icons
             .entry(id.clone())
             .or_insert_with(|| {
-                let png = infrastructure::webapps::icon_png(dir, id)?;
+                let png = manager.icon_png(id)?;
                 let icon = eframe::icon_data::from_png_bytes(&png).ok()?;
                 let image = egui::ColorImage::from_rgba_unmultiplied(
                     [icon.width as usize, icon.height as usize],
@@ -775,7 +757,10 @@ mod tests {
         let mut ui = WebAppsUi::new(
             None,
             ProfileId::default_profile(),
-            PathBuf::new(),
+            infrastructure::webapps::mobile_manager(
+                std::path::PathBuf::new(),
+                std::sync::Arc::new(|_: &str| Err("offline".into())),
+            ),
             None,
             false,
         );

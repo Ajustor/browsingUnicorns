@@ -1,104 +1,40 @@
 use std::sync::Arc;
 
-use domain::{ProfileId, WebAddress, WebAppId};
+use application::WebAppManager;
+use domain::{IconCandidate, PageAppInfo, ProfileId, Proposal, WebAddress, WebAppId};
 
 use super::launcher::{desktop_entry, file_name, info_plist, launch_script, window_class};
 use super::*;
-use crate::page_scripts::webapp::LinkedIcon;
 
 fn addr(s: &str) -> WebAddress {
     WebAddress::parse(s).unwrap()
 }
 
-fn page(manifest_url: &str) -> PageAppInfo {
-    PageAppInfo {
-        url: "https://mail.example.com/u/0/inbox".into(),
-        title: "Inbox - Mail".into(),
-        manifest_url: manifest_url.into(),
-        manifest: String::new(),
-        icons: vec![LinkedIcon {
-            src: "https://mail.example.com/favicon-32.png".into(),
-            sizes: "32x32".into(),
-            mime: "image/png".into(),
-        }],
-        theme: "#202124".into(),
-    }
-}
-
 const MANIFEST: &str = r##"{
-  "name": "Example Mail, the mail of the example company",
+  "name": "Example Mail",
   "short_name": "Mail",
   "start_url": "/u/0/?source=pwa",
-  "scope": "/u/",
   "theme_color": "#1a73e8",
   "icons": [
-    {"src": "icons/96.png", "sizes": "96x96", "type": "image/png"},
     {"src": "icons/192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "icons/512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
-    {"src": "icons/logo.svg", "sizes": "any", "type": "image/svg+xml"},
-    {"src": "icons/256.png", "sizes": "256x256", "purpose": "any maskable"}
+    {"src": "icons/256.png", "purpose": "any maskable"}
   ]
 }"##;
 
 #[test]
-fn a_manifest_gives_the_name_start_scope_color_and_icons() {
-    let info = page("https://mail.example.com/static/manifest.json");
-    let p = propose(&addr(&info.url), &info, Some(MANIFEST));
-    assert!(p.from_manifest);
-    // The name is long: the short one.
-    assert_eq!(p.name, "Mail");
-    assert_eq!(p.start.as_str(), "https://mail.example.com/u/0/?source=pwa");
-    assert_eq!(
-        p.scope.as_ref().unwrap().as_str(),
-        "https://mail.example.com/u/"
-    );
-    assert_eq!(p.theme_color, Some([0x1a, 0x73, 0xe8]));
-    let order: Vec<&str> = p.icons.iter().map(|i| i.url.path()).collect();
-    assert_eq!(
-        order,
-        [
-            "/static/icons/256.png",
-            "/static/icons/192.png",
-            "/static/icons/96.png",
-            // Its size not said: counted as 64 px.
-            "/favicon.ico",
-            "/favicon-32.png",
-            "/static/icons/512-maskable.png",
-            "/static/icons/logo.svg",
-        ]
-    );
-    let app = p.app("Mail");
-    assert!(app.in_scope(&addr("https://mail.example.com/u/1/")));
-    assert!(!app.in_scope(&addr("https://accounts.example.com/")));
-}
-
-#[test]
-fn a_start_on_another_site_is_not_taken() {
-    let info = page("https://mail.example.com/manifest.json");
-    let manifest = r#"{"name": "M", "start_url": "https://evil.example.net/"}"#;
-    let p = propose(&addr(&info.url), &info, Some(manifest));
-    assert_eq!(p.start.as_str(), info.url);
-}
-
-#[test]
-fn without_a_manifest_the_page_itself() {
-    let info = page("");
-    let p = propose(&addr(&info.url), &info, None);
-    assert!(!p.from_manifest);
-    assert_eq!(p.name, "Inbox - Mail");
-    assert_eq!(p.start.as_str(), info.url);
-    assert_eq!(p.scope, None);
-    assert_eq!(p.theme_color, Some([0x20, 0x21, 0x24]));
-    assert_eq!(p.icons.len(), 2);
-    // An unreadable manifest counts as none.
-    let p = propose(
-        &addr(&info.url),
-        &page("https://mail.example.com/m.json"),
-        Some("<html>"),
-    );
-    assert!(!p.from_manifest);
-    let p = propose(&addr("https://a.com/"), &PageAppInfo::default(), None);
-    assert_eq!(p.name, "a.com");
+fn a_manifest_is_read_into_what_the_proposal_takes() {
+    let m = parse_manifest(MANIFEST).unwrap();
+    assert_eq!(m.name.as_deref(), Some("Example Mail"));
+    assert_eq!(m.short_name.as_deref(), Some("Mail"));
+    assert_eq!(m.start_url.as_deref(), Some("/u/0/?source=pwa"));
+    assert_eq!(m.scope, None);
+    assert_eq!(m.icons[0].sizes, "192x192");
+    assert_eq!(m.icons[0].mime, "image/png");
+    assert_eq!(m.icons[1].sizes, "");
+    assert_eq!(m.icons[1].purpose, "any maskable");
+    // Not a manifest: none.
+    assert_eq!(parse_manifest("<html>"), None);
+    assert_eq!(parse_manifest("  "), None);
 }
 
 #[test]
@@ -154,82 +90,100 @@ fn png() -> Vec<u8> {
     bytes.into_inner()
 }
 
+/// The applications of a profile in `dir`, their launchers in
+/// `dir/launchers`, the icons served by `download`.
+fn apps(dir: &std::path::Path, download: Download) -> (WebAppManager, WebAppFiles) {
+    let files = WebAppFiles::new(dir.join("profile"));
+    let manager = WebAppManager::new(
+        Box::new(files.list()),
+        Arc::new(FileIcons {
+            files: files.clone(),
+            download,
+        }),
+        Some(Arc::new(SystemLaunchers {
+            files: files.clone(),
+            launch: Launch {
+                exe: test_exe(),
+                profile: ProfileId::default_profile(),
+            },
+            dir: Some(dir.join("launchers")),
+        })),
+        None,
+    );
+    (manager, files)
+}
+
 #[test]
 fn installed_then_removed() {
     let dir = tempfile::tempdir().unwrap();
     let launchers = dir.path().join("launchers");
     let served = png();
-    let installer = Installer {
-        files: WebAppFiles::new(dir.path().join("profile")),
-        launch: Launch {
-            exe: test_exe(),
-            profile: ProfileId::default_profile(),
-        },
-        download: Arc::new(move |url: &str| {
+    let (manager, files) = apps(
+        dir.path(),
+        Arc::new(move |url: &str| {
             if url.ends_with("/good.png") {
                 Ok(served.clone())
             } else {
                 Err("404".into())
             }
         }),
-        launchers: Some(launchers.clone()),
+    );
+    let info = PageAppInfo {
+        url: "https://a.com/".into(),
+        ..PageAppInfo::default()
     };
-    let info = page("");
-    let mut p = propose(&addr(&info.url), &info, None);
+    let mut p = Proposal::for_page(&addr(&info.url), &info);
     p.icons.insert(
         0,
-        icon::Candidate::new(addr("https://a.com/good.png"), "", "", ""),
+        IconCandidate::new(addr("https://a.com/good.png"), "", "", ""),
     );
     p.icons.insert(
         0,
-        icon::Candidate::new(addr("https://a.com/bad.png"), "512x512", "", ""),
+        IconCandidate::new(addr("https://a.com/bad.png"), "512x512", "", ""),
     );
     let app = p.app("Mail");
-    installer.install(&app, &p.icons, &[]).unwrap();
-    let apps = installer.files.load();
-    assert_eq!(apps.get(&app.id), Some(&app));
-    let icon = image::open(installer.files.icon(&app.id)).unwrap();
+    manager.install(&app, &p.icons, Some(&[])).unwrap();
+    let installed = manager.load();
+    assert_eq!(installed.get(&app.id), Some(&app));
+    let icon = image::open(files.icon(&app.id)).unwrap();
     assert_eq!((icon.width(), icon.height()), (icon::SIDE, icon::SIDE));
     // Not square: centered on transparent.
     assert_eq!(icon.to_rgba8().get_pixel(128, 5)[3], 0);
     assert_eq!(icon.to_rgba8().get_pixel(128, 128)[0], 255);
+    assert_eq!(manager.icon_png(&app.id).map(|b| b.is_empty()), Some(false));
     if cfg!(all(unix, not(target_os = "macos"))) {
         let entry =
             std::fs::read_to_string(launchers.join(format!("{}.desktop", window_class(&app.id))))
                 .unwrap();
-        assert!(entry.contains("Name=Mail\n"));
+        assert!(entry.contains(
+            "Name=Mail
+"
+        ));
     }
-    installer.refresh(&apps);
-    installer.uninstall(&app.id).unwrap();
-    assert!(installer.files.load().items().is_empty());
-    assert!(!installer.files.icon(&app.id).exists());
+    manager.refresh_launchers(&installed);
+    manager.uninstall(&app.id).unwrap();
+    assert!(manager.load().items().is_empty());
+    assert!(!files.icon(&app.id).exists());
     assert_eq!(std::fs::read_dir(&launchers).unwrap().count(), 0);
 }
 
 #[test]
 fn without_any_icon_the_fallback_then_an_error() {
     let dir = tempfile::tempdir().unwrap();
-    let installer = Installer {
-        files: WebAppFiles::new(dir.path()),
-        launch: Launch {
-            exe: test_exe(),
-            profile: ProfileId::default_profile(),
-        },
-        download: Arc::new(|_: &str| Err("offline".into())),
-        launchers: Some(dir.path().join("l")),
-    };
+    let (manager, files) = apps(dir.path(), Arc::new(|_: &str| Err("offline".into())));
     let app = WebApp::new("A", addr("https://a.com/"), None, None);
-    installer.install(&app, &[], &png()).unwrap();
-    assert!(installer.files.icon(&app.id).exists());
+    manager.install(&app, &[], Some(&png())).unwrap();
+    assert!(files.icon(&app.id).exists());
     let other = WebApp::new("B", addr("https://b.com/"), None, None);
-    assert!(installer.install(&other, &[], b"not an image").is_err());
+    assert!(manager.install(&other, &[], Some(b"not an image")).is_err());
     assert_eq!(
-        installer
-            .files
-            .load()
-            .get(&WebAppId::of(&addr("https://b.com/"))),
+        manager.load().get(&WebAppId::of(&addr("https://b.com/"))),
         None
     );
+    // Without a fallback (Android): installed, without an icon.
+    manager.install(&other, &[], None).unwrap();
+    assert!(manager.load().get(&other.id).is_some());
+    assert!(!files.icon(&other.id).exists());
 }
 
 #[test]

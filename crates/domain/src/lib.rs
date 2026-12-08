@@ -7,6 +7,7 @@
 use i18n as _;
 
 mod address;
+mod app_proposal;
 mod bookmarks;
 mod content_rules;
 mod credentials;
@@ -27,6 +28,9 @@ mod visits;
 mod webapps;
 
 pub use address::{AddressError, WebAddress};
+pub use app_proposal::{
+    APP_ICON_SIDE, AppManifest, IconCandidate, IconRef, PageAppInfo, Proposal, best_icons_first,
+};
 pub use bookmarks::{Bookmark, Bookmarks, Removal};
 pub use content_rules::{
     DomainType, NetworkRule, Request, ResourceType, RuleAction, RuleSet, UrlFilter, Verdict,

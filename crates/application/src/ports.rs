@@ -4,9 +4,10 @@ use std::fmt;
 use std::path::PathBuf;
 
 use domain::{
-    Bookmarks, BrowsingHistory, Credentials, DeviceId, DeviceRecord, Extension, ExtensionId,
-    Extensions, ProfileId, SeenCookies, SessionSnapshot, Settings, SiteCookie, TabId, Timestamp,
-    UserScript, UserScriptId, UserScripts, WebAddress,
+    AppManifest, Bookmarks, BrowsingHistory, Credentials, DeviceId, DeviceRecord, Extension,
+    ExtensionId, Extensions, IconCandidate, ProfileId, SeenCookies, SessionSnapshot, Settings,
+    SiteCookie, TabId, Timestamp, UserScript, UserScriptId, UserScripts, WebAddress, WebApp,
+    WebAppId,
 };
 
 /// Where pages are drawn, in physical pixels relative to the window's client
@@ -393,4 +394,50 @@ pub trait ProfileStore: Send {
     fn delete(&self, id: &ProfileId) -> Result<(), RepositoryError>;
     /// Whether a window runs the profile.
     fn is_open(&self, id: &ProfileId) -> bool;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebAppError(pub String);
+
+impl fmt::Display for WebAppError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for WebAppError {}
+
+impl From<RepositoryError> for WebAppError {
+    fn from(e: RepositoryError) -> Self {
+        Self(e.to_string())
+    }
+}
+
+/// The icons of installed applications.
+pub trait WebAppIcons: Send + Sync {
+    /// Keeps the first of `icons` that loads as application `id`'s icon,
+    /// else `fallback` (an image's bytes). `false` when there is none to
+    /// keep; an error when `fallback` was given but could not be read.
+    /// Blocking: it downloads.
+    fn store(
+        &self,
+        id: &WebAppId,
+        icons: &[IconCandidate],
+        fallback: Option<&[u8]>,
+    ) -> Result<bool, WebAppError>;
+    fn remove(&self, id: &WebAppId);
+    /// The icon kept (PNG, [`domain::APP_ICON_SIDE`] square).
+    fn png(&self, id: &WebAppId) -> Option<Vec<u8>>;
+}
+
+/// The system's launchers of installed applications (menus, Start menu).
+pub trait AppLaunchers: Send + Sync {
+    /// Makes (again) the launcher of `app`.
+    fn create(&self, app: &WebApp) -> Result<(), WebAppError>;
+    fn remove(&self, app: &WebApp);
+}
+
+/// Reads a site's web app manifest when its page could not. Blocking.
+pub trait AppManifests: Send + Sync {
+    fn fetch(&self, url: &str) -> Option<AppManifest>;
 }

@@ -6,11 +6,11 @@
 
 use std::path::Path;
 
+use application::WebAppManager;
 use application::ports::Repository;
-use domain::{TabId, WebAddress, WebApp, WebAppId, WebApps};
-use infrastructure::extensions::Download;
-use infrastructure::page_scripts::webapp::{self, PageAppInfo};
-use infrastructure::webapps::{Proposal, WebAppFiles, icon, propose};
+use domain::{PageAppInfo, Proposal, TabId, WebAddress, WebApp, WebAppId, WebApps};
+use infrastructure::page_scripts::webapp;
+use infrastructure::webapps::WebAppFiles;
 
 use crate::{MobileBrowser, MobileError, PageTarget};
 
@@ -63,10 +63,8 @@ impl WebAppInfo {
 pub fn installed_web_app(data_dir: String, id: String) -> Option<WebAppInfo> {
     let files = WebAppFiles::new(data_dir);
     let id = WebAppId::parse(&id)?;
-    files
-        .load()
-        .get(&id)
-        .map(|app| WebAppInfo::new(app, &files))
+    let apps: WebApps = files.list().load().ok()?;
+    apps.get(&id).map(|app| WebAppInfo::new(app, &files))
 }
 
 /// Whether `url` is one of the pages of the application whose scope is
@@ -142,8 +140,7 @@ impl MobileBrowser {
                 ..Default::default()
             },
         };
-        let manifest = info.manifest.clone();
-        Some(propose(&address, &info, Some(&manifest)))
+        Some(self.web_app_manager.propose(&address, &info))
     }
 
     fn web_app_files(&self) -> WebAppFiles {
@@ -177,21 +174,13 @@ impl MobileBrowser {
             .proposal(tab)
             .ok_or_else(|| MobileError::new(i18n::mobile::not_installable()))?;
         let app = proposal.app(&name);
-        let files = self.web_app_files();
-        let http = self.http.clone();
-        let download: Download = std::sync::Arc::new(move |url: &str| {
-            http.download(url.to_owned()).map_err(|e| e.to_string())
-        });
-        let icon_file = files.icon(&app.id);
-        match icon::fetch_first(&proposal.icons, &download) {
-            Some(image) => icon::write_png(&image, &icon_file).map_err(MobileError::new)?,
-            // The app draws one (its initial on its color).
-            None => remove_file(&icon_file),
-        }
-        let mut apps = self.web_apps_lock();
-        apps.install(app.clone());
-        files.list().save(&*apps).map_err(MobileError::new)?;
-        Ok(WebAppInfo::new(&app, &files))
+        // Without an icon of the site's, the app draws one (its initial on
+        // its color).
+        self.web_app_manager
+            .install(&app, &proposal.icons, None)
+            .map_err(MobileError::new)?;
+        *self.web_apps_lock() = self.web_app_manager.load();
+        Ok(WebAppInfo::new(&app, &self.web_app_files()))
     }
 
     /// The installed applications, by name.
@@ -209,21 +198,26 @@ impl MobileBrowser {
         let Some(id) = WebAppId::parse(&id) else {
             return Ok(());
         };
-        let files = self.web_app_files();
-        let mut apps = self.web_apps_lock();
-        if apps.remove(&id) {
-            files.list().save(&*apps).map_err(MobileError::new)?;
-        }
-        remove_file(&files.icon(&id));
+        self.web_app_manager
+            .uninstall(&id)
+            .map_err(MobileError::new)?;
+        self.web_apps_lock().remove(&id);
         Ok(())
     }
 }
 
-/// The installed applications of the profile in `dir`.
-pub(crate) fn load(dir: &Path) -> WebApps {
-    WebAppFiles::new(dir).load()
+/// The applications of the profile in `dir`, their icons downloaded with
+/// `http`.
+pub(crate) fn manager(dir: &Path, http: std::sync::Arc<dyn crate::SyncHttp>) -> WebAppManager {
+    infrastructure::webapps::mobile_manager(
+        dir,
+        std::sync::Arc::new(move |url: &str| {
+            http.download(url.to_owned()).map_err(|e| e.to_string())
+        }),
+    )
 }
 
-fn remove_file(path: &Path) {
-    let _ = std::fs::remove_file(path);
+/// The installed applications, as `manager` keeps them.
+pub(crate) fn load(manager: &WebAppManager) -> WebApps {
+    manager.load()
 }

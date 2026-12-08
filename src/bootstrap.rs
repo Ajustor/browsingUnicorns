@@ -14,7 +14,6 @@ use infrastructure::page_scripts::Bridge;
 use infrastructure::profiles::{ProfileDirs, ProfileLock};
 use infrastructure::script_storage::{ScriptStorage, new_token};
 use infrastructure::user_scripts::{UserScriptFolder, UserScriptRepository};
-use infrastructure::webapps::WebAppFiles;
 use infrastructure::{
     DrmReset, EngineFiles, JsonRepository, MemoryRepository, NoPackages, ParentWindow,
     PrivateDataDir, TomlSettingsRepository, WryEngine,
@@ -103,13 +102,27 @@ pub fn web_app(args: &Args) -> Option<(WebApp, Option<Vec<u8>>)> {
         log::warn!("--app {id:?}: not an application id, the browser opens");
         return None;
     };
-    let dir = ProfileDirs::default_location()?.dir(&profile_of(args));
-    let Some(app) = WebAppFiles::new(&dir).load().get(&id).cloned() else {
+    let profile = profile_of(args);
+    let apps = web_app_manager(&ProfileDirs::default_location()?.dir(&profile), &profile);
+    let Some(app) = apps.load().get(&id).cloned() else {
         log::warn!("application {id} is not installed: the browser opens");
         return None;
     };
-    let icon = infrastructure::webapps::icon_png(&dir, &id);
+    let icon = apps.icon_png(&id);
     Some((app, icon))
+}
+
+/// The applications installed on `profile` (in `dir`); their launchers
+/// start this executable.
+fn web_app_manager(dir: &std::path::Path, profile: &ProfileId) -> application::WebAppManager {
+    infrastructure::webapps::desktop_manager(
+        dir,
+        infrastructure::extensions::ureq_download(),
+        infrastructure::webapps::Launch {
+            exe: infrastructure::profiles::self_exe().unwrap_or_default(),
+            profile: profile.clone(),
+        },
+    )
 }
 
 pub fn build(
@@ -333,7 +346,7 @@ pub fn build(
     let webapps = WebAppsUi::new(
         app,
         current.clone(),
-        profile_dir.clone(),
+        web_app_manager(&profile_dir, &current),
         Some(dirs.clone()),
         !args.private,
     );

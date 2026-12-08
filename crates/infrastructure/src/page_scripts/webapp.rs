@@ -4,6 +4,7 @@
 //! page has loaded and again a little later (a page that adds its manifest
 //! late), and only when that changed.
 
+use domain::{IconRef, PageAppInfo};
 use serde::Deserialize;
 
 use super::{Bridge, MARKER};
@@ -62,41 +63,31 @@ pub fn script(bridge: Bridge) -> String {
 }
 
 /// An icon a page links to (`<link rel="icon">`, `apple-touch-icon`).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
-pub struct LinkedIcon {
-    pub src: String,
+#[derive(Deserialize, Default)]
+struct LinkedIcon {
+    src: String,
     #[serde(default)]
-    pub sizes: String,
+    sizes: String,
     #[serde(default, rename = "type")]
-    pub mime: String,
+    mime: String,
 }
 
-/// What a page reported.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
+/// What a page reported, as sent.
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct PageAppInfo {
-    /// The page's address when it reported.
-    pub url: String,
+struct Report {
+    url: String,
     #[serde(default)]
-    pub title: String,
-    /// Its `<link rel="manifest">`, empty without one.
+    title: String,
     #[serde(default)]
-    pub manifest_url: String,
+    manifest_url: String,
     /// The manifest's text, empty when the page could not fetch it.
     #[serde(default)]
-    pub manifest: String,
+    manifest: String,
     #[serde(default)]
-    pub icons: Vec<LinkedIcon>,
-    /// Its `<meta name="theme-color">`.
+    icons: Vec<LinkedIcon>,
     #[serde(default)]
-    pub theme: String,
-}
-
-impl PageAppInfo {
-    /// Whether the page links a manifest: a Progressive Web App.
-    pub fn has_manifest(&self) -> bool {
-        !self.manifest_url.is_empty()
-    }
+    theme: String,
 }
 
 /// What a page reported, if `body` is that.
@@ -105,7 +96,24 @@ pub fn info(body: &str) -> Option<PageAppInfo> {
     if value.get("op")?.as_str()? != INFO_OP {
         return None;
     }
-    serde_json::from_value(value).ok()
+    let report: Report = serde_json::from_value(value).ok()?;
+    Some(PageAppInfo {
+        url: report.url,
+        title: report.title,
+        manifest: crate::webapps::parse_manifest(&report.manifest),
+        manifest_url: report.manifest_url,
+        icons: report
+            .icons
+            .into_iter()
+            .map(|i| IconRef {
+                src: i.src,
+                sizes: i.sizes,
+                mime: i.mime,
+                purpose: String::new(),
+            })
+            .collect(),
+        theme: report.theme,
+    })
 }
 
 #[cfg(test)]
@@ -119,9 +127,10 @@ mod tests {
         assert!(script.contains(r#"op: "webapp.info""#), "{script}");
         assert!(script.contains("window.ipc"), "{script}");
         assert!(super::script(Bridge::Android).contains("window.BUBridge"));
-        let body = r##"{"op":"webapp.info","url":"https://a.com/","title":"A","manifestUrl":"https://a.com/m.json","manifest":"{}","icons":[{"src":"https://a.com/i.png","sizes":"192x192","type":"image/png"}],"theme":"#fff"}"##;
+        let body = r##"{"op":"webapp.info","url":"https://a.com/","title":"A","manifestUrl":"https://a.com/m.json","manifest":"{\"name\":\"A\"}","icons":[{"src":"https://a.com/i.png","sizes":"192x192","type":"image/png"}],"theme":"#fff"}"##;
         let read = info(body).unwrap();
         assert!(read.has_manifest());
+        assert_eq!(read.manifest.unwrap().name.as_deref(), Some("A"));
         assert_eq!(read.icons[0].sizes, "192x192");
         assert_eq!(read.icons[0].mime, "image/png");
         assert_eq!(read.theme, "#fff");
