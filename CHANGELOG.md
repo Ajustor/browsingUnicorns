@@ -4,6 +4,26 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.39.0] - 2026-12-08
+
+### Modifié
+
+- Les onglets se distinguent mieux : chaque onglet inactif a un léger fond
+  (plus marqué sous la souris), et l'onglet actif une barre cyan en haut.
+- L'apparence du navigateur vient désormais d'unicorns-ui, la bibliothèque
+  partagée par les applis Unicorns (couleurs, police, style des barres du
+  haut, éléments du panneau latéral) : la même que Coding Unicorns.
+- Les boutons du panneau latéral montrent le focus du clavier, et chaque
+  interrupteur s'active avec Espace ou Entrée.
+- Dans le panneau des téléchargements, le cyan de la progression est plus
+  foncé en thème clair, donc lisible.
+
+### Corrigé
+
+- Un appui sur le bord de la fenêtre pour la redimensionner ne déclenche
+  plus en même temps le bouton ou la barre de défilement qui est dessous
+  (le bouton Fermer en haut à droite, notamment).
+
 ## [0.38.0] - 2026-12-08
 
 ### Ajouté
