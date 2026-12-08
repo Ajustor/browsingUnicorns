@@ -127,7 +127,7 @@ impl BrowserApp {
 
     /// The tab strip, the toolbar, the bars and the side panel.
     pub(super) fn show_chrome(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
-        let chrome = theme::Chrome::of(self.is_private());
+        let chrome = theme::chrome_of(self.is_private());
         // A group gone (closed, ungrouped) is no longer named.
         if let Some(group) = self.naming_group
             && self.browser.session().group(group).is_none()
@@ -280,7 +280,7 @@ impl BrowserApp {
                     ui.painter().hline(
                         r.x_range(),
                         r.bottom() + 3.0,
-                        egui::Stroke::new(theme::HAIRLINE, chrome.hover),
+                        egui::Stroke::new(theme::HAIRLINE, chrome.night_hover),
                     );
                 });
         }
@@ -383,7 +383,7 @@ pub(super) fn floating_window(
     let room = area.shrink(24.0);
     let page_size = egui::vec2(w.min(room.width()), h.min(room.height() - BAR).max(120.0));
     let frame = egui::Rect::from_center_size(area.center(), page_size + egui::vec2(0.0, BAR));
-    painter.rect_filled(frame.expand(1.0), 12.0, theme::GRADIENT[1]);
+    painter.rect_filled(frame.expand(1.0), 12.0, theme::chrome().gradient[1]);
     let bar = egui::Rect::from_min_size(frame.min, egui::vec2(frame.width(), BAR));
     painter.rect_filled(
         bar,
@@ -393,7 +393,7 @@ pub(super) fn floating_window(
             sw: 0,
             se: 0,
         },
-        theme::GRADIENT[1],
+        theme::chrome().gradient[1],
     );
     // The close button on the right, the title on the left of what is left.
     let inner = bar.shrink2(egui::vec2(12.0, 0.0));
@@ -448,16 +448,18 @@ pub(super) fn crashed_page(
     child.label(
         egui::RichText::new(egui_phosphor::regular::SMILEY_SAD)
             .size(56.0)
-            .color(theme::CHROME_TEXT_WEAK),
+            .color(theme::chrome().chrome_text_weak),
     );
     child.add_space(8.0);
     child.label(
         egui::RichText::new(i18n::tabs::page_crashed())
             .size(20.0)
-            .color(theme::CHROME_TEXT),
+            .color(theme::chrome().chrome_text),
     );
-    child
-        .label(egui::RichText::new(i18n::tabs::page_crashed_hint()).color(theme::CHROME_TEXT_WEAK));
+    child.label(
+        egui::RichText::new(i18n::tabs::page_crashed_hint())
+            .color(theme::chrome().chrome_text_weak),
+    );
     child.add_space(12.0);
     if panel_kit::primary_button(
         &mut child,

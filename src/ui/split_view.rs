@@ -70,7 +70,7 @@ pub fn panes(
     }
     let painter = ui.painter();
     let grip = if response.hovered() || response.dragged() {
-        super::theme::CYAN
+        super::theme::chrome().cyan
     } else {
         egui::Color32::from_white_alpha(70)
     };
@@ -83,7 +83,7 @@ pub fn panes(
     painter.rect_stroke(
         focused.shrink(BORDER / 2.0),
         4.0,
-        egui::Stroke::new(BORDER, super::theme::CYAN),
+        egui::Stroke::new(BORDER, super::theme::chrome().cyan),
         egui::StrokeKind::Middle,
     );
     vec![

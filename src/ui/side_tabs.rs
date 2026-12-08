@@ -12,7 +12,8 @@ use super::command::Command;
 use super::favicons::{Favicons, Sound};
 use super::panel_kit::icon_button;
 use super::tab_common::{self, Axis};
-use super::theme::{self, Chrome};
+use super::theme;
+use unicorns_ui::Palette;
 
 /// The column's panel (egui keeps its width under it).
 const PANEL_ID: &str = "side tabs";
@@ -29,7 +30,7 @@ const GROUP_INDENT: f32 = 10.0;
 pub struct SideTabs<'a> {
     pub session: &'a Session,
     pub favicons: &'a Favicons,
-    pub chrome: &'a Chrome,
+    pub chrome: &'a Palette,
     pub private: bool,
     /// Width when unfolded (points), and whether it is folded.
     pub width: u32,
@@ -339,7 +340,7 @@ fn paint_background(
     rect: egui::Rect,
     active: bool,
     response: &egui::Response,
-    chrome: &Chrome,
+    chrome: &Palette,
 ) {
     let corners = egui::CornerRadius::same(8);
     if active {
@@ -445,13 +446,13 @@ fn group_header(
         let galley = painter.layout(
             name,
             egui::FontId::proportional(13.0),
-            theme::CHROME_TEXT,
+            theme::chrome().chrome_text,
             (rect.width() - 44.0).max(0.0),
         );
         painter.galley(
             egui::pos2(rect.left() + 38.0, rect.center().y - galley.size().y / 2.0),
             galley,
-            theme::CHROME_TEXT,
+            theme::chrome().chrome_text,
         );
     }
     // A tab dragged over it: dropped, it joins the group.
@@ -459,7 +460,7 @@ fn group_header(
         ui.painter().rect_stroke(
             rect.expand(1.0),
             6.0,
-            egui::Stroke::new(2.0_f32, theme::CYAN),
+            egui::Stroke::new(2.0_f32, theme::chrome().cyan),
             egui::StrokeKind::Outside,
         );
     }

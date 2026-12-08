@@ -12,8 +12,8 @@ use updater::{UpdateState, Updater};
 use super::command::Command;
 use super::extensions::{ExtensionsPanel, ExtensionsView};
 use super::panel_kit::{
-    self, ACCENT, badge, card, card_frame, empty_state, icon_button, icon_tabs, list_heading,
-    list_row, primary_button, search_field, site_badge,
+    self, badge, card, card_frame, empty_state, icon_button, icon_tabs, list_heading, list_row,
+    primary_button, search_field, site_badge,
 };
 use super::profiles::{ProfilesPanel, ProfilesRunner};
 use super::settings_panel::{SettingsPanel, SettingsView};
@@ -394,7 +394,7 @@ fn head(
     commands: &mut Vec<Command>,
 ) {
     ui.horizontal(|ui| {
-        badge(ui, view.glyph(), 30.0, ACCENT);
+        badge(ui, view.glyph(), 30.0, panel_kit::accent(ui));
         ui.add_space(2.0);
         ui.label(RichText::new(view.name()).strong().size(18.0));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

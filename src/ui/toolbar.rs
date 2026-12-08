@@ -73,7 +73,7 @@ pub fn show(
             Some(a) => {
                 let (glyph, tip) = if a.is_secure() {
                     (
-                        RichText::new(icon::LOCK_SIMPLE).color(super::theme::CYAN),
+                        RichText::new(icon::LOCK_SIMPLE).color(super::theme::chrome().cyan),
                         i18n::toolbar::connection_secure(),
                     )
                 } else {
@@ -131,7 +131,7 @@ pub fn show(
             if let Some((tip, running)) = downloads {
                 let glyph = RichText::new(icon::DOWNLOAD_SIMPLE).size(16.0);
                 let glyph = if running {
-                    glyph.color(super::theme::CYAN)
+                    glyph.color(super::theme::chrome().cyan)
                 } else {
                     glyph
                 };
@@ -152,7 +152,9 @@ pub fn show(
             }
             let (star, tip) = if bookmarked {
                 (
-                    RichText::new(icon::STAR).strong().color(super::theme::CYAN),
+                    RichText::new(icon::STAR)
+                        .strong()
+                        .color(super::theme::chrome().cyan),
                     i18n::toolbar::remove_bookmark(),
                 )
             } else {
@@ -171,7 +173,7 @@ pub fn show(
                     ui,
                     RichText::new(icon::APP_WINDOW)
                         .size(16.0)
-                        .color(super::theme::CYAN),
+                        .color(super::theme::chrome().cyan),
                     i18n::apps::install_pwa(),
                     true,
                 )
@@ -187,7 +189,7 @@ pub fn show(
 fn shield_button(ui: &mut egui::Ui, shield: &ShieldButton) -> bool {
     let (glyph, tip) = if shield.on {
         (
-            RichText::new(icon::SHIELD_CHECK).color(super::theme::CYAN),
+            RichText::new(icon::SHIELD_CHECK).color(super::theme::chrome().cyan),
             i18n::shield::on_for_site(),
         )
     } else {
@@ -204,16 +206,18 @@ fn shield_button(ui: &mut egui::Ui, shield: &ShieldButton) -> bool {
             count.to_string()
         };
         let font = egui::FontId::proportional(9.0);
-        let galley = ui.painter().layout_no_wrap(text, font, super::theme::NIGHT);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text, font, super::theme::chrome().night);
         let size = egui::vec2((galley.size().x + 6.0).max(12.0), 11.0);
         let corner = response.rect.right_top() + egui::vec2(2.0, -2.0);
         let badge = egui::Rect::from_min_size(corner - egui::vec2(size.x, 0.0), size);
         let painter = ui.painter();
-        painter.rect_filled(badge, 5.5, super::theme::CYAN);
+        painter.rect_filled(badge, 5.5, super::theme::chrome().cyan);
         painter.galley(
             badge.center() - galley.size() / 2.0,
             galley,
-            super::theme::NIGHT,
+            super::theme::chrome().night,
         );
     }
     response.clicked()

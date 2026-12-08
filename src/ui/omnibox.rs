@@ -5,7 +5,7 @@ use egui::{Id, Key, Modifiers, TextEdit, TextFormat, TopBottomPanel};
 use egui_phosphor::regular as icon;
 
 use super::command::Command;
-use super::theme::{CHROME_TEXT, CHROME_TEXT_WEAK, Chrome};
+use unicorns_ui::Palette;
 
 /// How many suggestions the list shows at most.
 pub const SUGGESTIONS: usize = 8;
@@ -99,7 +99,7 @@ impl Omnibox {
     pub fn show_suggestions(
         &mut self,
         ctx: &egui::Context,
-        chrome: &Chrome,
+        chrome: &Palette,
         commands: &mut Vec<Command>,
     ) {
         if !self.list_shown() {
@@ -193,11 +193,11 @@ impl Omnibox {
 fn row_text(s: &Suggestion) -> LayoutJob {
     let mut job = LayoutJob::default();
     let strong = TextFormat {
-        color: CHROME_TEXT,
+        color: super::theme::chrome().chrome_text,
         ..Default::default()
     };
     let weak = TextFormat {
-        color: CHROME_TEXT_WEAK,
+        color: super::theme::chrome().chrome_text_weak,
         ..Default::default()
     };
     match s {

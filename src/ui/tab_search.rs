@@ -8,7 +8,7 @@ use egui_phosphor::regular as icon;
 use domain::{Session, TabMatch, search_tabs};
 
 use super::command::Command;
-use super::theme::{CHROME_TEXT, CHROME_TEXT_WEAK, CYAN, Chrome};
+use unicorns_ui::Palette;
 
 const WIDTH: f32 = 560.0;
 /// Rows shown before the list scrolls.
@@ -51,7 +51,7 @@ impl TabSearch {
         top: f32,
         session: &Session,
         favicons: &super::favicons::Favicons,
-        chrome: &Chrome,
+        chrome: &Palette,
         commands: &mut Vec<Command>,
     ) {
         if !self.open {
@@ -108,7 +108,10 @@ impl TabSearch {
                 super::theme::chrome_style(ui, chrome);
                 egui::Frame::NONE
                     .fill(chrome.night)
-                    .stroke(egui::Stroke::new(1.0_f32, super::theme::OMNIBOX_STROKE))
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        super::theme::chrome().field_border,
+                    ))
                     .corner_radius(egui::CornerRadius::same(10))
                     .shadow(ui.visuals().popup_shadow)
                     .inner_margin(egui::Margin::same(8))
@@ -119,7 +122,8 @@ impl TabSearch {
                         if found.is_empty() {
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new(i18n::tabs::no_tab_found()).color(CHROME_TEXT_WEAK),
+                                RichText::new(i18n::tabs::no_tab_found())
+                                    .color(super::theme::chrome().chrome_text_weak),
                             );
                             ui.add_space(4.0);
                         } else {
@@ -146,7 +150,7 @@ impl TabSearch {
                                 icon::ARROW_DOWN
                             )))
                             .small()
-                            .color(CHROME_TEXT_WEAK),
+                            .color(super::theme::chrome().chrome_text_weak),
                         );
                         field
                     })
@@ -181,7 +185,7 @@ impl TabSearch {
             ui.label(
                 RichText::new(icon::MAGNIFYING_GLASS)
                     .size(16.0)
-                    .color(CHROME_TEXT_WEAK),
+                    .color(super::theme::chrome().chrome_text_weak),
             );
             let field = ui.add(
                 egui::TextEdit::singleline(&mut self.query)
@@ -210,7 +214,7 @@ impl TabSearch {
         found: &TabMatch,
         session: &Session,
         favicons: &super::favicons::Favicons,
-        chrome: &Chrome,
+        chrome: &Palette,
     ) -> egui::Response {
         let Some(tab) = session.tab(found.id) else {
             return ui.label("");
@@ -232,7 +236,10 @@ impl TabSearch {
                                     );
                                 }
                                 None => {
-                                    ui.label(RichText::new(icon::GLOBE).color(CHROME_TEXT_WEAK));
+                                    ui.label(
+                                        RichText::new(icon::GLOBE)
+                                            .color(super::theme::chrome().chrome_text_weak),
+                                    );
                                 }
                             }
                             ui.add_space(4.0);
@@ -243,7 +250,7 @@ impl TabSearch {
                                     egui::Label::new(highlighted(
                                         tab.display_title(),
                                         &found.title_hits,
-                                        CHROME_TEXT,
+                                        super::theme::chrome().chrome_text,
                                         14.0,
                                         text_width,
                                     ))
@@ -273,7 +280,7 @@ impl TabSearch {
                                     &mut address,
                                     &found.address,
                                     &found.address_hits,
-                                    CHROME_TEXT_WEAK,
+                                    super::theme::chrome().chrome_text_weak,
                                     12.0,
                                 );
                                 address.wrap = one_line(text_width);
@@ -284,7 +291,8 @@ impl TabSearch {
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         ui.label(
-                                            RichText::new(icon::PUSH_PIN).color(CHROME_TEXT_WEAK),
+                                            RichText::new(icon::PUSH_PIN)
+                                                .color(super::theme::chrome().chrome_text_weak),
                                         );
                                     },
                                 );
@@ -304,7 +312,7 @@ impl TabSearch {
         }
         if selected || row.hovered() {
             let fill = if selected {
-                chrome.hover
+                chrome.night_hover
             } else {
                 Color32::from_white_alpha(12)
             };
@@ -321,7 +329,7 @@ impl TabSearch {
             ui.painter().vline(
                 r.left() + 1.0,
                 r.y_range().shrink(8.0),
-                egui::Stroke::new(2.0_f32, CYAN),
+                egui::Stroke::new(2.0_f32, super::theme::chrome().cyan),
             );
         }
         row
@@ -385,9 +393,13 @@ fn append(
 ) {
     let format = egui::TextFormat {
         font_id: font.clone(),
-        color: if hit { CYAN } else { color },
+        color: if hit {
+            super::theme::chrome().cyan
+        } else {
+            color
+        },
         underline: if hit {
-            egui::Stroke::new(1.0_f32, CYAN)
+            egui::Stroke::new(1.0_f32, super::theme::chrome().cyan)
         } else {
             egui::Stroke::NONE
         },
@@ -402,11 +414,22 @@ mod tests {
 
     #[test]
     fn typed_letters_are_highlighted_in_runs() {
-        let job = highlighted("Rust doc", &[0, 5, 6], CHROME_TEXT, 14.0, 100.0);
+        let job = highlighted(
+            "Rust doc",
+            &[0, 5, 6],
+            crate::ui::theme::chrome().chrome_text,
+            14.0,
+            100.0,
+        );
         let runs: Vec<(&str, bool)> = job
             .sections
             .iter()
-            .map(|s| (&job.text[s.byte_range.clone()], s.format.color == CYAN))
+            .map(|s| {
+                (
+                    &job.text[s.byte_range.clone()],
+                    s.format.color == crate::ui::theme::chrome().cyan,
+                )
+            })
             .collect();
         assert_eq!(
             runs,

@@ -427,11 +427,7 @@ fn same_page(url: &str, address: &WebAddress) -> bool {
 /// The install window's frame around `body`; `body` returns whether it
 /// closes (Escape, a click beside it close it too).
 fn modal(ctx: &egui::Context, body: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
-    let panel = if ctx.style().visuals.dark_mode {
-        theme::dark::PANEL
-    } else {
-        theme::light::PANEL
-    };
+    let panel = ctx.style().visuals.panel_fill;
     let frame = egui::Frame::NONE
         .fill(panel)
         .corner_radius(16)
@@ -563,9 +559,9 @@ pub fn app_bar(
     tab: Option<&Tab>,
     commands: &mut Vec<Command>,
 ) {
-    let fill = app
-        .theme_color
-        .map_or(theme::NIGHT, |[r, g, b]| Color32::from_rgb(r, g, b));
+    let fill = app.theme_color.map_or(theme::chrome().night, |[r, g, b]| {
+        Color32::from_rgb(r, g, b)
+    });
     let ink = ink_on(fill);
     let address = tab.and_then(Tab::address);
     let outside = address.filter(|a| !app.in_scope(a));
@@ -759,7 +755,7 @@ mod tests {
     fn text_reads_on_the_color() {
         assert_eq!(ink_on(Color32::WHITE), Color32::from_rgb(0x1f, 0x1f, 0x24));
         assert_eq!(ink_on(Color32::from_rgb(0x1a, 0x73, 0xe8)), Color32::WHITE);
-        assert_eq!(ink_on(theme::NIGHT), Color32::WHITE);
+        assert_eq!(ink_on(theme::chrome().night), Color32::WHITE);
     }
 
     #[test]

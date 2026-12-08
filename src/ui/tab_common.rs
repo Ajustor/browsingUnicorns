@@ -14,7 +14,7 @@ use super::command::Command;
 const DETACH_BELOW: f32 = 90.0;
 
 /// Room left of the tabs for macOS's window buttons, drawn over the strip.
-pub(super) const MACOS_BUTTONS: f32 = 72.0;
+pub(super) use unicorns_ui::title_bar::MACOS_BUTTONS;
 
 /// Whether `tab` shows beside the active tab, in its split view.
 pub(super) fn is_split_partner(session: &Session, tab: &Tab) -> bool {
@@ -26,7 +26,7 @@ pub(super) fn split_mark(ui: &egui::Ui, rect: egui::Rect) {
     ui.painter().hline(
         rect.x_range().shrink(8.0),
         rect.bottom() - 1.5,
-        egui::Stroke::new(2.0_f32, super::theme::CYAN),
+        egui::Stroke::new(2.0_f32, super::theme::chrome().cyan),
     );
 }
 
@@ -44,7 +44,7 @@ fn tab_text(active: bool) -> Color32 {
     if active {
         Color32::WHITE
     } else {
-        super::theme::TAB_TEXT
+        super::theme::chrome().chrome_text
     }
 }
 
@@ -260,19 +260,13 @@ pub(super) fn group_menu(ui: &mut egui::Ui, group: &TabGroup, commands: &mut Vec
 
 /// `rect`, sensed under what is drawn over it: dragged, it moves the
 /// window; double-clicked, it maximizes or restores it.
-pub(super) fn drag_window_by(ui: &egui::Ui, rect: egui::Rect) {
-    let bar = ui.interact(rect, ui.id().with("title bar"), Sense::click_and_drag());
-    if bar.double_clicked() {
-        let maximized = ui.ctx().input(|i| i.viewport().maximized == Some(true));
-        ui.ctx()
-            .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-    } else if bar.drag_started_by(egui::PointerButton::Primary) {
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-    }
-}
+pub(super) use unicorns_ui::title_bar::drag_window_by;
 
 /// Close, maximize or restore, minimize (right to left), as tall as the
 /// strip.
+///
+/// Not unicorns-ui's: these reach the window's top edge, take any ink (an
+/// application's bar, light or dark) and their tooltips are translated.
 pub(super) fn window_buttons(ui: &mut egui::Ui) {
     window_buttons_in(ui, Color32::WHITE);
 }
@@ -280,6 +274,7 @@ pub(super) fn window_buttons(ui: &mut egui::Ui) {
 /// [`window_buttons`] drawn in `ink` (an application's bar, light or dark).
 pub(super) fn window_buttons_in(ui: &mut egui::Ui, ink: Color32) {
     let ctx = ui.ctx().clone();
+    let close_hover = super::theme::chrome().close_hover;
     let dark_ink = ink.r() < 128;
     let maximized = ctx.input(|i| i.viewport().maximized == Some(true));
     ui.spacing_mut().item_spacing.x = 0.0;
@@ -290,7 +285,7 @@ pub(super) fn window_buttons_in(ui: &mut egui::Ui, ink: Color32) {
         let rect = egui::Rect::from_min_max(egui::pos2(rect.left(), 0.0), rect.max);
         if response.hovered() {
             let fill = if danger {
-                Color32::from_rgb(0xc4, 0x2b, 0x1c)
+                close_hover
             } else if dark_ink {
                 Color32::from_black_alpha(30)
             } else {
@@ -402,7 +397,7 @@ pub(super) fn drag_tab(
         return;
     }
     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-    let stroke = egui::Stroke::new(3.0_f32, super::theme::CYAN);
+    let stroke = egui::Stroke::new(3.0_f32, super::theme::chrome().cyan);
     // The bar goes before the tab of the slot, else after the zone's last.
     let last = rects[(*zone.end()).clamp(1, rects.len()) - 1];
     let next = rects.get(slot).filter(|_| slot < *zone.end());
@@ -457,7 +452,7 @@ fn drop_slot(
 }
 
 /// "Private", with the mask, before the tabs of a private window.
-pub(super) fn private_pill(ui: &mut egui::Ui, chrome: &super::theme::Chrome) {
+pub(super) fn private_pill(ui: &mut egui::Ui, chrome: &unicorns_ui::Palette) {
     egui::Frame::NONE
         .fill(chrome.night)
         .corner_radius(egui::CornerRadius::same(255))
@@ -470,7 +465,7 @@ pub(super) fn private_pill(ui: &mut egui::Ui, chrome: &super::theme::Chrome) {
                         icon::MASK_HAPPY,
                         i18n::tabs::private_pill()
                     ))
-                    .color(super::theme::CHROME_TEXT),
+                    .color(super::theme::chrome().chrome_text),
                 )
                 .selectable(false),
             )
@@ -519,7 +514,7 @@ pub(super) fn name_field(
         .corner_radius(egui::CornerRadius::same(6))
         .inner_margin(egui::Margin::symmetric(6, margin_y))
         .show(ui, |ui| {
-            let ink = super::theme::NIGHT_DEEP;
+            let ink = super::theme::chrome().night_deep;
             let style = ui.visuals_mut();
             style.override_text_color = Some(ink);
             style.extreme_bg_color = Color32::TRANSPARENT;

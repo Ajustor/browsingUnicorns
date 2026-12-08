@@ -30,7 +30,6 @@ mod spinner;
 mod split_view;
 mod sync;
 mod sync_panel;
-mod system_font;
 mod tab_common;
 mod tab_search;
 mod tab_strip;
@@ -40,7 +39,6 @@ mod updates;
 mod user_scripts;
 mod webapps;
 mod whats_new;
-mod window_frame;
 
 pub use blocker::BlockerRunner;
 pub use default_browser::DefaultBrowser;

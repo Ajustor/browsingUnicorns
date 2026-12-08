@@ -238,7 +238,10 @@ fn card(
 ) {
     let visuals = ui.visuals().clone();
     let (accent, status) = match item.state {
-        State::Running { received, total } => (super::theme::CYAN, running_text(received, total)),
+        State::Running { received, total } => (
+            super::panel_kit::cyan_text(ui),
+            running_text(received, total),
+        ),
         State::Done { size } => (
             visuals.text_color(),
             match size {
@@ -284,7 +287,7 @@ fn card(
                                 ui.add(
                                     egui::ProgressBar::new(received as f32 / t as f32)
                                         .desired_height(4.0)
-                                        .fill(super::theme::CYAN),
+                                        .fill(super::panel_kit::cyan_text(ui)),
                                 );
                             }
                             // Size unknown: a spinner that turns in steps (the
@@ -293,7 +296,7 @@ fn card(
                                 ui.add(
                                     super::spinner::Spinner::new()
                                         .size(12.0)
-                                        .color(super::theme::CYAN),
+                                        .color(super::panel_kit::cyan_text(ui)),
                                 );
                             }
                         }

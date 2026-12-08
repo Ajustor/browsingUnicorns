@@ -108,12 +108,7 @@ impl Updates {
         }
         let state = self.updater.state.clone();
         let current = self.updater.current_version();
-        let dark = ctx.style().visuals.dark_mode;
-        let panel = if dark {
-            super::theme::dark::PANEL
-        } else {
-            super::theme::light::PANEL
-        };
+        let panel = ctx.style().visuals.panel_fill;
         let frame = egui::Frame::NONE
             .fill(panel)
             .corner_radius(CornerRadius::same(16))
@@ -182,9 +177,9 @@ fn header(ui: &mut egui::Ui, state: &UpdateState, current: &str) {
             sw: 0,
             se: 0,
         },
-        super::panel_kit::ACCENT,
+        super::panel_kit::accent(ui),
     );
-    let [deep, _, cyan] = super::theme::GRADIENT;
+    let [deep, _, cyan] = super::theme::chrome().gradient;
     painter.circle_filled(
         egui::pos2(rect.right() - 70.0, rect.bottom() + 10.0),
         62.0,
@@ -358,8 +353,8 @@ pub fn toolbar_button(ui: &mut egui::Ui, state: &UpdateState, commands: &mut Vec
             .size(13.0)
             .color(Color32::WHITE),
     )
-    .fill(super::panel_kit::ACCENT)
-    .stroke(Stroke::new(1.0_f32, super::theme::CYAN))
+    .fill(super::panel_kit::accent(ui))
+    .stroke(Stroke::new(1.0_f32, super::theme::chrome().cyan))
     .corner_radius(CornerRadius::same(255));
     let response = ui.add(button).on_hover_text(tip);
     if response.hovered() && command.is_some() {

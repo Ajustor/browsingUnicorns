@@ -642,7 +642,7 @@ impl eframe::App for BrowserApp {
                 None => ctx.input(|i| i.viewport().maximized == Some(true)),
             };
             self.window_fullscreen = fullscreen.then_some(maximized);
-            for command in super::window_frame::fullscreen_commands(fullscreen, maximized) {
+            for command in unicorns_ui::window::fullscreen_commands(fullscreen, maximized) {
                 ctx.send_viewport_cmd(command);
             }
         }
@@ -652,12 +652,12 @@ impl eframe::App for BrowserApp {
             self.front_popup_window();
             self.show_chrome(ctx, &mut commands);
         }
-        let chrome = super::theme::Chrome::of(self.is_private());
+        let chrome = super::theme::chrome_of(self.is_private());
         // Without the system's frame, a thin border around the page is
         // where the window is resized: the page's native view would take
         // the pointer.
-        let border = if !fullscreen && super::window_frame::resizable(ctx) {
-            super::window_frame::BORDER as i8
+        let border = if !fullscreen && unicorns_ui::window::resizable(ctx) {
+            unicorns_ui::window::BORDER as i8
         } else {
             0
         };
@@ -728,7 +728,7 @@ impl eframe::App for BrowserApp {
             }
         }
         self.place_popup(ctx);
-        super::window_frame::resize_edges(ctx);
+        unicorns_ui::window::resize_edges(ctx);
         // Everything is drawn: the page lets the tooltips and menus over it
         // show through.
         let holes = page_holes(floating_layers(ctx), page, ctx.pixels_per_point());

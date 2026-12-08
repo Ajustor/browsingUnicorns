@@ -86,7 +86,7 @@ impl BookmarksBar {
                             ui.add(
                                 Button::new(
                                     RichText::new(label.as_str())
-                                        .color(super::theme::CHROME_TEXT_WEAK),
+                                        .color(super::theme::chrome().chrome_text_weak),
                                 )
                                 .frame(false)
                                 .small(),
@@ -106,7 +106,7 @@ impl BookmarksBar {
                             ui.add(
                                 Button::new(
                                     RichText::new(label.as_str())
-                                        .color(super::theme::CHROME_TEXT_WEAK),
+                                        .color(super::theme::chrome().chrome_text_weak),
                                 )
                                 .frame(false)
                                 .small(),

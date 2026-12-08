@@ -35,6 +35,8 @@ i18n.workspace = true
 eframe = { version = "0.31", features = ["default"] }
 egui = "0.31"
 egui-phosphor = "0.9"
+# The look shared by the Unicorns apps: palette, style, fonts, window, widgets.
+unicorns-ui = { git = "https://github.com/Ajustor/unicorns-ui", tag = "v0.2.2" }
 # Sync pairing code as a QR code (drawn with egui).
 qrcode = { version = "0.14", default-features = false }
 anyhow = "1"

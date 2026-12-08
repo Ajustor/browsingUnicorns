@@ -367,7 +367,7 @@ pub fn add_on_head(
 ) -> bool {
     ui.horizontal(|ui| {
         let fill = if enabled {
-            panel_kit::ACCENT
+            panel_kit::accent(ui)
         } else {
             ui.visuals().weak_text_color()
         };

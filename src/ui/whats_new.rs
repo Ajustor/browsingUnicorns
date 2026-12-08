@@ -256,7 +256,7 @@ impl WhatsNewPanel {
 
 fn release_card(ui: &mut egui::Ui, release: &Release, installed: bool) {
     ui.horizontal(|ui| {
-        panel_kit::badge(ui, icon::SPARKLE, 28.0, panel_kit::ACCENT);
+        panel_kit::badge(ui, icon::SPARKLE, 28.0, panel_kit::accent(ui));
         ui.add_space(4.0);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 1.0;

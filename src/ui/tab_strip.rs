@@ -12,8 +12,8 @@ use super::tab_common::{
 
 const TITLE_CHARS: usize = 24;
 
-/// Width of the window's buttons (Windows, Linux).
-const WINDOW_BUTTONS: f32 = 3.0 * 46.0;
+// Width of the window's buttons (Windows, Linux).
+use unicorns_ui::title_bar::WINDOW_BUTTONS;
 
 /// Empty space above the tabs: room to grab the window by.
 pub const TOP_MARGIN: i8 = 12;
@@ -41,7 +41,7 @@ pub fn show(
     ui: &mut egui::Ui,
     session: &Session,
     favicons: &super::favicons::Favicons,
-    chrome: &super::theme::Chrome,
+    chrome: &unicorns_ui::Palette,
     private: bool,
     naming: &mut Option<GroupId>,
     shrink: bool,
@@ -197,7 +197,7 @@ pub fn show(
         icon: Option<&egui::TextureHandle>,
         favicons: &super::favicons::Favicons,
         active: bool,
-        chrome: &super::theme::Chrome,
+        chrome: &unicorns_ui::Palette,
         width: Option<f32>,
         session: &Session,
         commands: &mut Vec<Command>,
@@ -322,7 +322,7 @@ pub fn show(
         tab: &Tab,
         icon: Option<&egui::TextureHandle>,
         active: bool,
-        chrome: &super::theme::Chrome,
+        chrome: &unicorns_ui::Palette,
         session: &Session,
         commands: &mut Vec<Command>,
     ) -> egui::Response {
@@ -445,7 +445,7 @@ fn fixed_room(ui: &egui::Ui, session: &Session, naming: Option<GroupId>) -> f32 
     pinned + labels
 }
 
-fn tab_frame(active: bool, chrome: &super::theme::Chrome, left: i8, right: i8) -> egui::Frame {
+fn tab_frame(active: bool, chrome: &unicorns_ui::Palette, left: i8, right: i8) -> egui::Frame {
     let fill = if active {
         chrome.night
     } else {
@@ -474,7 +474,7 @@ fn group_label(
     commands: &mut Vec<Command>,
 ) -> egui::Rect {
     let color = super::theme::group_color(group.color);
-    let ink = super::theme::NIGHT_DEEP;
+    let ink = super::theme::chrome().night_deep;
     ui.add_space(4.0);
     if *naming == Some(group.id()) {
         let rect = name_field(ui, group, color, 2, Some(NAMING_WIDTH), naming, commands);
@@ -505,7 +505,7 @@ fn group_label(
         ui.painter().rect_stroke(
             rect.expand(2.0),
             egui::CornerRadius::same(corners + 2),
-            egui::Stroke::new(2.0_f32, super::theme::CYAN),
+            egui::Stroke::new(2.0_f32, super::theme::chrome().cyan),
             egui::StrokeKind::Outside,
         );
     }
@@ -542,7 +542,7 @@ fn label_galley(
     Some(ui.painter().layout_no_wrap(
         text,
         egui::FontId::proportional(13.0),
-        super::theme::NIGHT_DEEP,
+        super::theme::chrome().night_deep,
     ))
 }
 
