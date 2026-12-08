@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
 
+use application::blocker::{follow_settings, update_filters};
+use application::ports::AdBlocker;
 use domain::Settings;
-use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerPolicy};
 
 pub struct BlockerRunner {
-    pub handle: BlockerHandle,
-    /// `None` without a data folder: no blocking.
-    lists: Option<Arc<BlockerLists>>,
+    blocker: Arc<dyn AdBlocker>,
     /// A load or download is running.
     busy: Arc<AtomicBool>,
     waker: Arc<dyn Fn() + Send + Sync>,
@@ -23,17 +23,15 @@ pub struct BlockerRunner {
 }
 
 impl BlockerRunner {
-    /// Loads the cached engine, then downloads the lists if due and
+    /// Loads the cached filters, then downloads the lists if due and
     /// `refresh` allows it, on a thread.
     pub fn start(
-        handle: BlockerHandle,
-        lists: Option<BlockerLists>,
+        blocker: Arc<dyn AdBlocker>,
         refresh: bool,
         waker: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let runner = Self {
-            handle,
-            lists: lists.map(Arc::new),
+            blocker,
             busy: Arc::default(),
             waker: Arc::new(waker),
             focused: true,
@@ -44,45 +42,27 @@ impl BlockerRunner {
     }
 
     fn spawn(&self, load_cache: bool) {
-        let Some(lists) = self.lists.clone() else {
-            return;
-        };
         if self.busy.swap(true, Ordering::AcqRel) {
             return;
         }
-        let (handle, busy, waker) = (self.handle.clone(), self.busy.clone(), self.waker.clone());
+        let (blocker, busy, waker) = (self.blocker.clone(), self.busy.clone(), self.waker.clone());
         let refresh = self.refresh;
         std::thread::spawn(move || {
-            let cached = if !load_cache {
-                None
-            } else if refresh {
-                lists.load_cached()
-            } else {
-                lists.read_cached()
-            };
-            if let Some(blocker) = cached {
-                handle.set(blocker);
-                waker();
-            }
-            if refresh && lists.due() {
-                match lists.refresh() {
-                    Ok(blocker) => {
-                        handle.set(blocker);
-                        waker();
-                    }
-                    Err(e) => log::warn!("ad blocker lists: {e}"),
-                }
-            }
+            update_filters(blocker.as_ref(), load_cache, refresh, &|| waker());
             busy.store(false, Ordering::Release);
         });
+    }
+
+    /// When the lists of the filters in use were downloaded.
+    pub fn filters_updated(&self) -> Option<SystemTime> {
+        self.blocker.filters_updated()
     }
 
     /// Call each frame: checks the lists when the window gets the focus
     /// back, hands the settings' changes (here or synced) to the hooks.
     pub fn follow(&mut self, ctx: &egui::Context, settings: &Settings) {
         let focused = ctx.input(|i| i.focused);
-        if self.refresh && focused && !self.focused && self.lists.as_ref().is_some_and(|l| l.due())
-        {
+        if self.refresh && focused && !self.focused && self.blocker.lists_due() {
             self.spawn(false);
         }
         self.focused = focused;
@@ -91,12 +71,6 @@ impl BlockerRunner {
 
     /// Hands the settings' changes to the hooks.
     pub fn follow_settings(&self, settings: &Settings) {
-        if !self
-            .handle
-            .policy_is(settings.blocker, &settings.blocker_allowlist)
-        {
-            self.handle
-                .set_policy(BlockerPolicy::from_settings(settings));
-        }
+        follow_settings(self.blocker.as_ref(), settings);
     }
 }

@@ -784,6 +784,70 @@ impl BlockerLists {
     }
 }
 
+/// The ad blocker port: the handle the engine's hooks read, and the lists
+/// its filters come from (`None` without a data folder: no filters).
+#[derive(Clone)]
+pub struct BlockerService {
+    handle: BlockerHandle,
+    lists: Option<Arc<BlockerLists>>,
+}
+
+impl BlockerService {
+    pub fn new(handle: BlockerHandle, lists: Option<BlockerLists>) -> Self {
+        Self {
+            handle,
+            lists: lists.map(Arc::new),
+        }
+    }
+
+    pub fn handle(&self) -> &BlockerHandle {
+        &self.handle
+    }
+}
+
+impl application::ports::AdBlocker for BlockerService {
+    fn follows(&self, enabled: bool, allowlist: &[String]) -> bool {
+        self.handle.policy_is(enabled, allowlist)
+    }
+
+    fn set_policy(&self, enabled: bool, allowlist: &[String]) {
+        self.handle.set_policy(BlockerPolicy {
+            enabled,
+            allowlist: allowlist.to_vec(),
+        });
+    }
+
+    fn has_filters(&self) -> bool {
+        self.handle.get().is_some()
+    }
+
+    fn filters_updated(&self) -> Option<SystemTime> {
+        self.handle.get().map(|b| b.updated())
+    }
+
+    fn load_cached(&self, write: bool) -> bool {
+        let Some(lists) = &self.lists else {
+            return false;
+        };
+        let cached = if write {
+            lists.load_cached()
+        } else {
+            lists.read_cached()
+        };
+        cached.map(|b| self.handle.set(b)).is_some()
+    }
+
+    fn lists_due(&self) -> bool {
+        self.lists.as_ref().is_some_and(|l| l.due())
+    }
+
+    fn refresh_lists(&self) -> Result<(), String> {
+        let lists = self.lists.as_ref().ok_or("no data folder")?;
+        self.handle.set(lists.refresh()?);
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

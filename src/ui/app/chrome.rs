@@ -34,7 +34,7 @@ impl BrowserApp {
             enabled: settings.blocker,
             on_site: settings.blocks_on(shield.address.host().unwrap_or("")),
             blocked: active.and_then(|t| self.browser.engine().blocked_count(t.id())),
-            updated: self.blocker.handle.get().map(|b| b.updated()),
+            updated: self.blocker.filters_updated(),
         };
         if !shield.show(ctx, &view, commands) {
             self.shield = None;

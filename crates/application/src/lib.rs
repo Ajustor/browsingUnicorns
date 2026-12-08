@@ -4,6 +4,7 @@
 //! the ports in [`ports`], which the infrastructure implements. Nothing here
 //! knows about a window, a web engine or a file format.
 
+pub mod blocker;
 mod browser;
 mod error;
 pub mod extensions;

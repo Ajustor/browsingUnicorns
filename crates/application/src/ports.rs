@@ -691,3 +691,23 @@ pub trait DefaultBrowserSetting: Send + Sync {
     /// Makes it the default browser, or opens where the user does it.
     fn make_default(&self) -> Result<(), String>;
 }
+
+/// The built-in ad blocker the engine's requests go through: its filters
+/// (made from lists downloaded once a day, cached) and where it applies.
+pub trait AdBlocker: Send + Sync {
+    /// Whether it applies as these settings say.
+    fn follows(&self, enabled: bool, allowlist: &[String]) -> bool;
+    /// Applies when `enabled`, except on the hosts of `allowlist`.
+    fn set_policy(&self, enabled: bool, allowlist: &[String]);
+    /// Whether it has filters.
+    fn has_filters(&self) -> bool;
+    /// When the lists of the filters in use were downloaded.
+    fn filters_updated(&self) -> Option<std::time::SystemTime>;
+    /// Takes the cached filters, if any; `write`: may rebuild the cache
+    /// (not a private window). Whether it did.
+    fn load_cached(&self, write: bool) -> bool;
+    /// Whether the lists should be downloaded again.
+    fn lists_due(&self) -> bool;
+    /// Downloads the lists and takes their filters. Blocking.
+    fn refresh_lists(&self) -> Result<(), String>;
+}

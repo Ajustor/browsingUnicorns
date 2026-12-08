@@ -19,10 +19,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
+use application::blocker::{follow_settings, update_filters};
+use application::ports::AdBlocker as _;
 use application::sync::{SyncMembership, sync_round};
 use application::{Browser, ExtensionManager, Target, UserScriptManager};
 use domain::{PageAppInfo, RuleSet, Settings, TabId, WebAddress, WebApps, allowlisted};
-use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerPolicy};
+use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerService};
 use infrastructure::extension_hub::{BrowserHub, Hub};
 use infrastructure::extension_server::{ExtensionServer, Origins};
 use infrastructure::extensions::ExtensionFolder;
@@ -204,7 +206,8 @@ pub struct MobileBrowser {
     rules: Arc<RwLock<RuleSet>>,
     /// The built-in ad blocker, read for every request after the rules.
     blocker: BlockerHandle,
-    blocker_lists: BlockerLists,
+    /// Its filters and policy, as the use cases see them.
+    blocker_service: BlockerService,
     /// The lists are being loaded or downloaded.
     blocker_busy: AtomicBool,
     /// What the ad blocker stopped on each tab's page.
@@ -269,8 +272,7 @@ impl MobileBrowser {
             .browser
             .update_settings(settings)
             .map_err(MobileError::new)?;
-        self.blocker
-            .set_policy(BlockerPolicy::from_settings(inner.browser.settings()));
+        follow_settings(&self.blocker_service, inner.browser.settings());
         Ok(())
     }
 
@@ -331,16 +333,19 @@ impl MobileBrowser {
         };
         let initial = application::ports::Repository::load(&settings).unwrap_or_default();
         let blocker = BlockerHandle::default();
-        blocker.set_policy(BlockerPolicy::from_settings(&initial));
         let blocker_http = http.clone();
-        let blocker_lists = BlockerLists::new(
-            dir.join("blocker"),
-            Arc::new(move |url: &str| {
-                blocker_http
-                    .download(url.to_owned())
-                    .map_err(|e| e.to_string())
-            }),
+        let blocker_service = BlockerService::new(
+            blocker.clone(),
+            Some(BlockerLists::new(
+                dir.join("blocker"),
+                Arc::new(move |url: &str| {
+                    blocker_http
+                        .download(url.to_owned())
+                        .map_err(|e| e.to_string())
+                }),
+            )),
         );
+        follow_settings(&blocker_service, &initial);
         let rules = Arc::new(RwLock::new(RuleSet::default()));
         let extensions_dir = dir.join("extensions");
         let user_scripts_dir = dir.join("userscripts");
@@ -456,7 +461,7 @@ impl MobileBrowser {
             server,
             rules,
             blocker,
-            blocker_lists,
+            blocker_service,
             blocker_busy: AtomicBool::new(false),
             blocked: Mutex::default(),
             extensions_dir,
@@ -852,8 +857,7 @@ impl MobileBrowser {
                     .apply_remote(&records)
                     .map_err(MobileError::new);
                 // Another device's settings may have come along.
-                self.blocker
-                    .set_policy(BlockerPolicy::from_settings(inner.browser.settings()));
+                follow_settings(&self.blocker_service, inner.browser.settings());
                 applied
             }
             Err(e) => {
@@ -873,22 +877,12 @@ impl MobileBrowser {
         if self.blocker_busy.swap(true, Ordering::AcqRel) {
             return false;
         }
-        let mut changed = false;
-        if self.blocker.get().is_none()
-            && let Some(blocker) = self.blocker_lists.load_cached()
-        {
-            self.blocker.set(blocker);
-            changed = true;
-        }
-        if self.blocker_lists.due() {
-            match self.blocker_lists.refresh() {
-                Ok(blocker) => {
-                    self.blocker.set(blocker);
-                    changed = true;
-                }
-                Err(e) => eprintln!("ad blocker lists: {e}"),
-            }
-        }
+        let changed = update_filters(
+            &self.blocker_service,
+            !self.blocker_service.has_filters(),
+            true,
+            &|| (),
+        );
         self.blocker_busy.store(false, Ordering::Release);
         changed
     }
@@ -912,9 +906,8 @@ impl MobileBrowser {
                 .as_deref()
                 .is_some_and(|h| allowlisted(&settings.blocker_allowlist, h)),
             blocked: self.blocked_lock().get(&tab).copied().unwrap_or(0),
-            lists_updated: self.blocker.get().map(|b| {
-                b.updated()
-                    .duration_since(std::time::UNIX_EPOCH)
+            lists_updated: self.blocker_service.filters_updated().map(|t| {
+                t.duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs() as i64)
             }),
         }

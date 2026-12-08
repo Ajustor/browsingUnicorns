@@ -8,7 +8,7 @@ use application::extensions::UpdateCheck;
 use application::ports::{Repository, WebEngine as _};
 use application::{Browser, ExtensionManager, ProfileManager, Target, UserScriptManager};
 use domain::{Extensions, ProfileId, Profiles, Settings, UserScripts, WebApp, WebAppId};
-use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerPolicy};
+use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerPolicy, BlockerService};
 use infrastructure::extension_hub::Hub;
 use infrastructure::extensions::{ExtensionFolder, UpdateClock};
 use infrastructure::page_scripts::Bridge;
@@ -341,8 +341,8 @@ pub fn build(
     let ctx = cc.egui_ctx.clone();
     let user_scripts = UserScriptsRunner::new(user_scripts, move || ctx.request_repaint());
     let ctx = cc.egui_ctx.clone();
-    let blocker = BlockerRunner::start(
-        blocker,
+    let blocker_service = BlockerService::new(
+        blocker.clone(),
         infrastructure::blocker_dir().map(|dir| {
             let lists = BlockerLists::new(dir, infrastructure::extensions::ureq_download());
             // WebKit blocks the requests with its own content rules: the
@@ -353,6 +353,9 @@ pub fn build(
                 lists
             }
         }),
+    );
+    let blocker_runner = BlockerRunner::start(
+        Arc::new(blocker_service),
         setup.blocker_refresh,
         move || ctx.request_repaint(),
     );
@@ -396,7 +399,7 @@ pub fn build(
     let ctx = cc.egui_ctx.clone();
     hub.set_native_waker(move || ctx.request_repaint());
     hub.set_fetcher(infrastructure::extension_fetch::ureq_fetcher());
-    hub.set_blocker(blocker.handle.clone());
+    hub.set_blocker(blocker);
     Ok(BrowserApp::new(
         browser,
         receiver,
@@ -407,7 +410,7 @@ pub fn build(
             bar: ExtensionBar::new(packages),
             user_scripts,
             hub,
-            blocker,
+            blocker: blocker_runner,
         },
         ProfilesRunner::new(
             profiles,
