@@ -135,6 +135,7 @@ fun App(c: BrowserController) {
             c.popup?.let { ExtensionPopup(c, it) }
             c.popupWindow?.let { androidx.compose.runtime.key(it) { PopupWindowDialog(c, it) } }
             c.fullscreen?.let { FullscreenView(it) }
+            c.crashReport?.let { CrashReportDialog(c, it) }
         }
     }
 }
@@ -866,5 +867,24 @@ private fun FullscreenView(view: android.view.View) {
     androidx.compose.ui.viewinterop.AndroidView(
         factory = { view.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } },
         modifier = Modifier.fillMaxSize().background(Color.Black),
+    )
+}
+
+/** The app stopped (or a bug was caught) last time: its report, to share. */
+@Composable
+private fun CrashReportDialog(c: BrowserController, report: String) {
+    AlertDialog(
+        onDismissRequest = { c.crashReport = null },
+        title = { Text(stringResource(R.string.crash_report_title)) },
+        text = { Text(stringResource(R.string.crash_report_text)) },
+        confirmButton = {
+            TextButton(onClick = {
+                c.share(report, "Browsing Unicorns: crash report")
+                c.crashReport = null
+            }) { Text(stringResource(R.string.crash_report_share)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { c.crashReport = null }) { Text(stringResource(R.string.crash_report_dismiss)) }
+        },
     )
 }

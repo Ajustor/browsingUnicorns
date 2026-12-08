@@ -4,6 +4,34 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+### Ajouté
+
+- Android : Google Pay (et les autres applis de paiement) dans les moyens de
+  paiement des sites qui le proposent (API Payment Request de la WebView,
+  avec une WebView 136 ou plus récente).
+- Android : quand l'app s'est arrêtée ou a rencontré une erreur, son rapport
+  (détails techniques, aucune donnée de navigation) est proposé au démarrage
+  suivant, à partager pour la faire corriger. Les erreurs du cœur pendant le
+  chargement des pages sont notées au lieu d'arrêter l'app.
+
+### Corrigé
+
+- Android : les sites qui se servent de cookies d'un autre domaine
+  (connexion, paiement, panier servis par un autre site) les gardent : la
+  WebView les refusait, Chrome les accepte. Les cookies sont aussi écrits
+  sur le disque quand l'app passe en arrière-plan : une connexion juste
+  avant qu'Android arrête l'app n'est plus perdue.
+- Android : les boutons « Ouvrir l'application » des sites (Gmail…) ouvrent
+  l'application : un lien `intent:` dans un nouvel onglet ou une fenêtre ne
+  faisait rien, et un script lancé par le bouton n'était pas reconnu comme
+  l'action de l'utilisateur. Un lien touché vers un site dont l'application
+  est installée l'ouvre dans cette application, comme dans Chrome
+  (Android 11+).
+- Android : une fenêtre ouverte pour un lien dont la page s'arrête ne fait
+  plus s'arrêter l'app.
+
 ## [0.37.0] - 2026-12-07
 
 ### Ajouté

@@ -7,7 +7,9 @@ import android.content.Intent
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.Handler
+import android.os.SystemClock
 import android.os.Looper
 import android.os.Message
 import android.util.Log
@@ -16,6 +18,7 @@ import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.Manifest
+import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -285,7 +288,7 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
     private inner class Bridge(private val target: PageTarget) {
         @JavascriptInterface
         fun call(message: String): String {
-            val answer = runCatching { browser.pageMessage(target, message) }.getOrDefault("")
+            val answer = CrashLog.guarded("page message", "") { browser.pageMessage(target, message) }
             // A sign-in sent: the bar offering to save it shows.
             if (message.contains("\"credentials.submit\"")) container.post { onChange() }
             // A page told what it offers to install: the install button shows.
@@ -828,17 +831,22 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
         popup.settings.domStorageEnabled = true
         // Its page's user agent (computer version included): sign-ins check it.
         popup.settings.userAgentString = userAgent
+        allowSiteFeatures(popup)
         applyDarkPages(popup)
         popup.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 if (popupWindow === view) onPopupWindow(view)
             }
 
-            // An app's sign-in (intent:, its own scheme): to the app.
+            // An app's sign-in or "open the app" (intent:, its own scheme):
+            // to the app; the window, left empty, closes.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val scheme = request.url.scheme ?: return false
+                val scheme = request.url.scheme?.lowercase() ?: return false
                 if (scheme in setOf("http", "https", "about", "data", "blob", "javascript")) return false
-                if (request.hasGesture() && request.isForMainFrame) openExternal(tab, request.url)
+                if (request.isForMainFrame && userActed(request)) {
+                    openExternal(tab, request.url)
+                    if (view.url.isNullOrEmpty() || view.url == "about:blank") main.post { if (popupWindow === view) closePopupWindow() }
+                }
                 return true
             }
 
@@ -1050,11 +1058,43 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
         }
     }
 
+    /** When the page was last touched (a finger lifted), for [userActed]. */
+    private var lastTouchUp = 0L
+
+    /**
+     * The navigation follows the user's own action: a link tapped, or a
+     * script run by a tap a moment ago (an "open the app" button, whose
+     * navigation WebView doesn't always mark as a gesture).
+     */
+    private fun userActed(request: WebResourceRequest): Boolean =
+        request.hasGesture() || SystemClock.uptimeMillis() - lastTouchUp < USER_ACTION_MS
+
+    /**
+     * Opens [uri] (http, https) in the installed app made for it (not a
+     * browser), if there is one: Android 11+, which tells them apart.
+     */
+    private fun openInApp(uri: Uri): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun create(tab: ULong, private: Boolean): WebView = PageView(tab).apply {
         if (private) usePrivateProfile(this)
+        allowSiteFeatures(this)
         setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) onPageTouched()
+            if (event.actionMasked == MotionEvent.ACTION_UP) lastTouchUp = SystemClock.uptimeMillis()
             track(event)
             false
         }
@@ -1083,19 +1123,19 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
                 if (!documentStart) view.evaluateJavascript(mediaScript, null)
                 if (!documentStart && !private) pageScripts.forEach { view.evaluateJavascript(it, null) }
                 pendingScriptlets.remove(tab)?.let { view.evaluateJavascript(it, null) }
-                browser.onLoadStarted(tab, url)
+                CrashLog.guarded("load started", Unit) { browser.onLoadStarted(tab, url) }
                 if (view.visibility == View.VISIBLE) onNavigation()
                 onChange()
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                browser.onLoadFinished(tab, url)
+                CrashLog.guarded("load finished", Unit) { browser.onLoadFinished(tab, url) }
                 onChange()
             }
 
             // Also catches history.pushState in single-page apps.
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                browser.onLoadFinished(tab, url)
+                CrashLog.guarded("history updated", Unit) { browser.onLoadFinished(tab, url) }
                 onChange()
             }
 
@@ -1131,18 +1171,29 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
             // of memory): without this, the whole app would go with it. Rust
             // closes the view (closeView) and the tab waits to be reloaded.
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                browser.onPageCrashed(tab)
+                CrashLog.guarded("page crashed", Unit) { browser.onPageCrashed(tab) }
                 onChange()
                 return true
             }
 
             // mailto:, tel:, intent:... go to the app that handles them, on
-            // a tap in the page itself only (not a script, not a frame).
+            // a tap in the page (a link, or a button's script just after),
+            // from the page itself only (not a frame). A link tapped to
+            // another site an installed app opens (Gmail, YouTube...): that
+            // app, as in Chrome.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (request.isForMainFrame) prepareScriptlets(tab, view, request.url.toString())
-                val scheme = request.url.scheme ?: return false
-                if (scheme in setOf("http", "https", "about", "file", "data", "javascript")) return false
-                if (request.hasGesture() && request.isForMainFrame) openExternal(tab, request.url)
+                val scheme = request.url.scheme?.lowercase() ?: return false
+                if (scheme in setOf("http", "https")) {
+                    if (request.isForMainFrame && request.hasGesture() && tab !in privateTabs &&
+                        request.url.host != pages[tab]?.let { Uri.parse(it).host } && openInApp(request.url)
+                    ) {
+                        return true
+                    }
+                    if (request.isForMainFrame) prepareScriptlets(tab, view, request.url.toString())
+                    return false
+                }
+                if (scheme in setOf("about", "file", "data", "javascript", "blob")) return false
+                if (request.isForMainFrame && userActed(request)) openExternal(tab, request.url)
                 return true
             }
         }
@@ -1202,7 +1253,7 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
             override fun onGeolocationPermissionsHidePrompt() = askSite(null)
 
             override fun onReceivedTitle(view: WebView, title: String?) {
-                browser.onTitleChanged(tab, title ?: "")
+                CrashLog.guarded("title changed", Unit) { browser.onTitleChanged(tab, title ?: "") }
                 onChange()
             }
 
@@ -1262,7 +1313,21 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
                 catcher.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
                         if (gone) return true
-                        runCatching { browser.onNewWindow(tab, request.url.toString()) }
+                        val target = request.url
+                        val scheme = target.scheme?.lowercase()
+                        if (scheme != "http" && scheme != "https") {
+                            // An app's link (intent:, market:...): to the app, no tab.
+                            openExternal(tab, target)
+                            main.removeCallbacks(drop)
+                            main.post(drop)
+                            return true
+                        }
+                        if (!private && target.host != pages[tab]?.let { Uri.parse(it).host } && openInApp(target)) {
+                            main.removeCallbacks(drop)
+                            main.post(drop)
+                            return true
+                        }
+                        runCatching { browser.onNewWindow(tab, target.toString()) }
                         onChange()
                         onLinkTab()
                         main.removeCallbacks(drop)
@@ -1270,6 +1335,8 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
                         return true
                     }
                 }
+                // Its renderer dying must not take the app with it.
+                catcher.webChromeClient = WebChromeClient()
                 main.postDelayed(drop, CATCHER_TIMEOUT_MS)
                 (resultMsg.obj as WebView.WebViewTransport).webView = catcher
                 resultMsg.sendToTarget()
@@ -1286,6 +1353,9 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
 
         /** A background page whose renderer died more often stays stopped. */
         private const val MAX_RESTARTS = 3
+
+        /** A script's navigation this soon after a tap counts as the user's. */
+        private const val USER_ACTION_MS = 5_000L
 
         /** A new window that hasn't navigated after this long is dropped. */
         private const val CATCHER_TIMEOUT_MS = 10_000L
@@ -1315,3 +1385,15 @@ enum class SiteNeed(val android: List<String>) {
 
 /** A site's request, waiting for the user: [answer] with their choice. */
 class SiteAsk(val host: String, val needs: List<SiteNeed>, val answer: (Boolean) -> Unit)
+
+/**
+ * What sites expect of a browser, off by default in a WebView: cookies of
+ * other sites in a page (sign-ins and payments served from another domain,
+ * as Chrome allows them) and the Payment Request API (Google Pay).
+ */
+fun allowSiteFeatures(view: WebView) {
+    CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.PAYMENT_REQUEST)) {
+        WebSettingsCompat.setPaymentRequestEnabled(view.settings, true)
+    }
+}

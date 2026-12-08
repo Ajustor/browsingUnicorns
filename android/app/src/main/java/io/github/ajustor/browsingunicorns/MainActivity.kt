@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         enableEdgeToEdge()
         // Before the browser: its first messages already speak the app's language.
         applyLanguage()
@@ -94,6 +95,8 @@ class MainActivity : ComponentActivity() {
         }
         controller = BrowserController(this, browser, views, downloads, AppUpdates(this, lifecycleScope), lifecycleScope)
         if (core.fresh) controller.act { restoreSession() }
+        // What went wrong last time, offered to be shared.
+        if (savedInstanceState == null) controller.crashReport = CrashLog.take(this)
         // A recreated activity gets its first intent again: already opened.
         if (savedInstanceState == null) openFromIntent(intent)
 
@@ -184,6 +187,9 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         runCatching { controller.browser.persist() }
+        // Cookies are written to disk every 30 s or so: a session opened
+        // just before Android stops the app would be lost.
+        android.webkit.CookieManager.getInstance().flush()
         // Off screen: the pages stop working (battery). Not in onPause: a
         // permission dialog or the other half of a split screen pauses too.
         controller.views.pause()
