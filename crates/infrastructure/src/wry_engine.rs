@@ -1228,6 +1228,9 @@ impl WebEngine for WryEngine {
             if let Err(e) = crate::webview2_settings::save_passwords(&view, false) {
                 log::warn!("passwords in tab {tab}: {e}");
             }
+            if let Err(e) = crate::webview2_settings::show_link_targets(&view) {
+                log::warn!("status bar in tab {tab}: {e}");
+            }
             let device = self.device.clone();
             if let Err(e) = crate::webview2_settings::follow_zoom(
                 &view,

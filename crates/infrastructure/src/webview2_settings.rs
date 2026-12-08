@@ -22,6 +22,12 @@ pub fn save_passwords(view: &WebView, on: bool) -> windows_core::Result<()> {
     unsafe { settings.SetIsPasswordAutosaveEnabled(on) }
 }
 
+/// Shows, bottom left of `view`, where the link under the mouse goes (wry
+/// turns WebView2's status bar off).
+pub fn show_link_targets(view: &WebView) -> windows_core::Result<()> {
+    unsafe { view.webview().Settings()?.SetIsStatusBarEnabled(true) }
+}
+
 /// The host of `view`'s page.
 fn host(source: &str) -> Option<String> {
     domain::WebAddress::parse(source)
