@@ -48,7 +48,7 @@ pub use extension_bar::ExtensionBar;
 pub use extensions::ExtensionsRunner;
 pub use language::{apply_language, device_language};
 pub use profiles::ProfilesRunner;
-pub use sync::SyncRunner;
+pub use sync::{SyncRunner, relay_url as sync_relay_url};
 pub use updates::Updates;
 pub use user_scripts::UserScriptsRunner;
 pub use webapps::WebAppsUi;

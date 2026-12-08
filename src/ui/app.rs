@@ -248,12 +248,8 @@ impl BrowserApp {
             }
         }
         let changes = self.browser.has_unsynced_changes();
-        if self.sync.is_due(changes)
-            && let Some(config) = self.sync.config()
-        {
-            let (device, name) = (config.device.clone(), config.device_name.clone());
-            let record = self.browser.sync_record(device, &name);
-            self.sync.start(record);
+        if self.sync.is_due(changes) {
+            self.sync.start(&mut self.browser);
         }
         if let Some(wait) = self.sync.next_check(changes) {
             ctx.request_repaint_after(wait);

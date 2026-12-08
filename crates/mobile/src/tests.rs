@@ -3,6 +3,8 @@ use std::sync::Mutex;
 
 use data_encoding::BASE64;
 
+use infrastructure::sync::new_device_id;
+
 use super::*;
 
 /// Records what Rust asks of the WebViews; the page scripts, the messages

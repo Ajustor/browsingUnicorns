@@ -1,11 +1,11 @@
 //! The "Sync" view of the side panel.
 
 use application::Target;
+use application::ports::SyncGroup;
 use application::sync::RemoteDevice;
 use domain::Timestamp;
 use egui::{Button, Color32, RichText, Sense, Vec2};
 use egui_phosphor::regular as icon;
-use infrastructure::sync::SyncConfig;
 use qrcode::{Color, QrCode};
 
 use super::command::Command;
@@ -14,7 +14,7 @@ use super::sync::RoundState;
 
 /// What the view shows, borrowed for one frame.
 pub struct SyncView<'a> {
-    pub config: Option<&'a SyncConfig>,
+    pub group: Option<&'a SyncGroup>,
     pub state: &'a RoundState,
     pub devices: &'a [RemoteDevice],
 }
@@ -34,7 +34,7 @@ impl SyncPanel {
         now: Timestamp,
         commands: &mut Vec<Command>,
     ) {
-        match view.config {
+        match view.group {
             None => self.off(ui, commands),
             Some(config) => self.on(ui, config, &view, now, commands),
         }
@@ -86,7 +86,7 @@ impl SyncPanel {
     fn on(
         &mut self,
         ui: &mut egui::Ui,
-        config: &SyncConfig,
+        config: &SyncGroup,
         view: &SyncView<'_>,
         now: Timestamp,
         commands: &mut Vec<Command>,
@@ -162,23 +162,21 @@ impl SyncPanel {
                     }
                     return;
                 }
-                ui.vertical_centered(|ui| qr(ui, &config.key.qr_text()));
+                ui.vertical_centered(|ui| qr(ui, &config.qr_text));
                 egui::Frame::NONE
                     .fill(ui.visuals().extreme_bg_color)
                     .corner_radius(egui::CornerRadius::same(8))
                     .inner_margin(egui::Margin::same(8))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.add(
-                            egui::Label::new(RichText::new(config.key.code()).monospace()).wrap(),
-                        );
+                        ui.add(egui::Label::new(RichText::new(&config.code).monospace()).wrap());
                     });
                 ui.horizontal(|ui| {
                     if ui
                         .button(format!("{} {}", icon::COPY, i18n::sync::copy()))
                         .clicked()
                     {
-                        ui.ctx().copy_text(config.key.code());
+                        ui.ctx().copy_text(config.code.clone());
                     }
                     if ui
                         .button(format!("{} {}", icon::EYE_SLASH, i18n::sync::hide()))

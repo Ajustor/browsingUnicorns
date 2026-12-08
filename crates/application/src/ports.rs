@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use domain::{
     AppManifest, Bookmarks, BrowsingHistory, Credentials, DeviceId, DeviceRecord, Extension,
@@ -332,6 +333,32 @@ pub trait SyncStore: Send + Sync {
     fn pull(&self) -> Result<Vec<DeviceRecord>, SyncError>;
     /// Removes this device's record (it leaves the group).
     fn leave(&self, device: &DeviceId) -> Result<(), SyncError>;
+}
+
+/// This device in a sync group, as the user sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncGroup {
+    /// What another device types to join (a secret: it reads the group's
+    /// data).
+    pub code: String,
+    /// The same, for a QR code.
+    pub qr_text: String,
+    pub device: DeviceId,
+    pub device_name: String,
+}
+
+/// The sync group this device belongs to: kept across runs, its key
+/// secret.
+pub trait SyncGroups: Send + Sync {
+    /// The group joined here, if any.
+    fn current(&self) -> Option<SyncGroup>;
+    /// Joins the group of `code` (a new one, with a fresh key, without),
+    /// as a new device of it; kept.
+    fn join(&self, code: Option<&str>) -> Result<SyncGroup, SyncError>;
+    /// Forgets the group here.
+    fn forget(&self) -> Result<(), SyncError>;
+    /// Where the devices of the group joined leave their records.
+    fn store(&self) -> Option<Arc<dyn SyncStore>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

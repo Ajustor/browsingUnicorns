@@ -20,7 +20,7 @@ use infrastructure::{
 };
 use updater::{UpdateMemory, Updater};
 
-use infrastructure::sync::SyncConfigFile;
+use infrastructure::sync::{SyncConfigFile, SyncGroupsFile};
 
 use crate::Args;
 use crate::ui::{
@@ -309,9 +309,12 @@ pub fn build(
     let ctx = cc.egui_ctx.clone();
     // Off in a private window: its folder has no sync configuration.
     let sync_dir = if setup.sync { &profile_dir } else { &files_dir };
-    let sync = SyncRunner::new(SyncConfigFile::new(sync_dir.join("sync.json")), move || {
-        ctx.request_repaint()
-    });
+    let groups = SyncGroupsFile::over_http(
+        SyncConfigFile::new(sync_dir.join("sync.json")),
+        infrastructure::sync::default_device_name(),
+        crate::ui::sync_relay_url(),
+    );
+    let sync = SyncRunner::new(Arc::new(groups), move || ctx.request_repaint());
     let ctx = cc.egui_ctx.clone();
     // Kept up to date from their stores (not from a private window).
     let update_clock = setup

@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
-use application::sync::sync_round;
+use application::sync::{SyncMembership, sync_round};
 use application::{Browser, ExtensionManager, Target, UserScriptManager};
 use domain::{PageAppInfo, RuleSet, Settings, TabId, WebAddress, WebApps, allowlisted};
 use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerPolicy};
@@ -28,9 +28,7 @@ use infrastructure::extension_server::{ExtensionServer, Origins};
 use infrastructure::extensions::ExtensionFolder;
 use infrastructure::page_scripts::Bridge;
 use infrastructure::script_storage::{ScriptStorage, new_token};
-use infrastructure::sync::{
-    EncryptedSyncStore, SyncConfig, SyncConfigFile, SyncKey, new_device_id,
-};
+use infrastructure::sync::{EncryptedSyncStore, SyncConfigFile, SyncGroupsFile};
 use infrastructure::user_scripts::{UserScriptFolder, UserScriptRepository};
 use infrastructure::{
     CredentialsRepository, JsonRepository, MergingRepository, SeenCookiesRepository, SystemClock,
@@ -185,7 +183,7 @@ pub struct BlockerInfo {
 
 struct Inner {
     browser: Browser<HostEngine>,
-    sync: Option<SyncConfig>,
+    sync: SyncMembership,
     last_sync_at: Option<u64>,
     last_error: Option<String>,
 }
@@ -212,10 +210,6 @@ pub struct MobileBrowser {
     /// What the ad blocker stopped on each tab's page.
     blocked: Mutex<HashMap<u64, u32>>,
     extensions_dir: PathBuf,
-    sync_file: SyncConfigFile,
-    http: Arc<dyn SyncHttp>,
-    relay_url: String,
-    device_name: String,
     /// The profile's folder (the app's files dir).
     data_dir: PathBuf,
     /// What each tab's page offers to install, as it reported it. Never
@@ -305,31 +299,6 @@ impl MobileBrowser {
             browser: &mut inner.browser,
             extensions: &extensions,
         });
-    }
-
-    fn store(&self, config: &SyncConfig) -> EncryptedSyncStore<HostTransport> {
-        EncryptedSyncStore::new(
-            config.key.clone(),
-            HostTransport {
-                http: self.http.clone(),
-                base: config.relay_url.clone(),
-            },
-        )
-    }
-
-    fn join_group(&self, key: SyncKey) -> Result<(), MobileError> {
-        let config = SyncConfig {
-            key,
-            device: new_device_id(),
-            device_name: self.device_name.clone(),
-            relay_url: self.relay_url.clone(),
-        };
-        self.sync_file.save(&config).map_err(MobileError::new)?;
-        let mut inner = self.lock();
-        inner.sync = Some(config);
-        inner.last_sync_at = None;
-        inner.last_error = None;
-        Ok(())
     }
 }
 
@@ -458,8 +427,21 @@ impl MobileBrowser {
             state_dir,
         );
         hub.set_blocker(blocker.clone());
-        let sync_file = SyncConfigFile::new(dir.join("sync.json"));
-        let sync = sync_file.load();
+        let store_http = http.clone();
+        let sync = SyncMembership::new(Arc::new(SyncGroupsFile::new(
+            SyncConfigFile::new(dir.join("sync.json")),
+            device_name,
+            relay_url.unwrap_or_else(|| DEFAULT_RELAY.to_owned()),
+            Arc::new(move |key, relay| {
+                Arc::new(EncryptedSyncStore::new(
+                    key,
+                    HostTransport {
+                        http: store_http.clone(),
+                        base: relay.to_owned(),
+                    },
+                ))
+            }),
+        )));
         let web_app_manager = webapps::manager(&dir, http.clone());
         Arc::new(Self {
             inner: Mutex::new(Inner {
@@ -478,10 +460,6 @@ impl MobileBrowser {
             blocker_busy: AtomicBool::new(false),
             blocked: Mutex::default(),
             extensions_dir,
-            sync_file,
-            http,
-            relay_url: relay_url.unwrap_or_else(|| DEFAULT_RELAY.to_owned()),
-            device_name,
             web_apps: Mutex::new(webapps::load(&web_app_manager)),
             web_app_manager,
             data_dir: dir,
@@ -787,11 +765,11 @@ impl MobileBrowser {
 
     pub fn sync_info(&self) -> SyncInfo {
         let inner = self.lock();
-        let config = inner.sync.as_ref();
+        let config = inner.sync.group();
         SyncInfo {
             enabled: config.is_some(),
-            code: config.map(|c| c.key.code()),
-            qr_text: config.map(|c| c.key.qr_text()),
+            code: config.map(|c| c.code.clone()),
+            qr_text: config.map(|c| c.qr_text.clone()),
             device_name: config.map(|c| c.device_name.clone()),
             last_sync_at: inner.last_sync_at,
             last_error: inner.last_error.clone(),
@@ -817,27 +795,32 @@ impl MobileBrowser {
 
     /// Starts a new sync group with a fresh key.
     pub fn sync_turn_on(&self) -> Result<(), MobileError> {
-        self.join_group(SyncKey::generate())
+        let mut inner = self.lock();
+        inner.sync.turn_on().map_err(MobileError::new)?;
+        inner.last_sync_at = None;
+        inner.last_error = None;
+        Ok(())
     }
 
     /// Joins another device's group from its code (typed or scanned).
     pub fn sync_join(&self, code: String) -> Result<(), MobileError> {
-        let key = SyncKey::from_code(&code)
-            .ok_or_else(|| MobileError::new(i18n::sync::invalid_code()))?;
-        self.join_group(key)
+        let mut inner = self.lock();
+        inner.sync.join(&code).map_err(MobileError::new)?;
+        inner.last_sync_at = None;
+        inner.last_error = None;
+        Ok(())
     }
 
     /// Leaves the group. Blocking (network): call it off the main thread.
     pub fn sync_turn_off(&self) -> Result<(), MobileError> {
-        let config = self.lock().sync.take();
-        if let Some(config) = config {
-            use application::ports::SyncStore;
-            if let Err(e) = self.store(&config).leave(&config.device) {
-                // The key is forgotten anyway; the relay drops the record later.
-                self.lock().last_error = Some(e.to_string());
-            }
+        let leave = self.lock().sync.turn_off().map_err(MobileError::new)?;
+        if let Some(leave) = leave
+            && let Err(e) = leave.run()
+        {
+            // The key is forgotten anyway; the relay drops the record later.
+            self.lock().last_error = Some(e.to_string());
         }
-        self.sync_file.delete().map_err(MobileError::new)
+        Ok(())
     }
 
     /// Whether something changed since the last sync.
@@ -848,18 +831,16 @@ impl MobileBrowser {
     /// One sync round. Blocking (network): call it off the main thread.
     /// Does nothing while sync is off.
     pub fn sync_now(&self) -> Result<(), MobileError> {
-        let (config, record) = {
+        let (store, record) = {
             let mut inner = self.lock();
-            let Some(config) = inner.sync.clone() else {
+            let inner = &mut *inner;
+            let Some(round) = inner.sync.round(&mut inner.browser) else {
                 return Ok(());
             };
-            let record = inner
-                .browser
-                .sync_record(config.device.clone(), &config.device_name);
-            (config, record)
+            round
         };
         // The lock is not held during the network round.
-        let result = sync_round(&self.store(&config), &record);
+        let result = sync_round(store.as_ref(), &record);
         let mut inner = self.lock();
         match result {
             Ok(records) => {

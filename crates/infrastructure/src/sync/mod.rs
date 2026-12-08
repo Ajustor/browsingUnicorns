@@ -10,6 +10,7 @@
 //! own client.
 
 mod config;
+mod groups;
 #[cfg(feature = "desktop")]
 mod http;
 pub mod relay_api;
@@ -24,6 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::dto::DeviceRecordDto;
 
 pub use config::{SyncConfig, SyncConfigFile, default_device_name, new_device_id};
+pub use groups::{StoreFor, SyncGroupsFile};
 #[cfg(feature = "desktop")]
 pub use http::HttpTransport;
 

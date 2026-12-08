@@ -323,7 +323,7 @@ impl BrowserApp {
                 now: self.browser.now(),
                 updater: &self.updates.updater,
                 sync: SyncView {
-                    config: self.sync.config(),
+                    group: self.sync.group(),
                     state: &self.sync.state,
                     devices: self.browser.remote_devices(),
                 },
