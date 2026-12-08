@@ -699,12 +699,12 @@ mod tests {
     }
 
     #[test]
-    fn the_update_clock_is_due_once_a_day() {
+    fn the_update_clock_keeps_the_last_look() {
         let root = tempfile::tempdir().unwrap();
         let clock = UpdateClock::new(root.path().join("x").join("checked"));
-        assert!(clock.is_due());
-        clock.mark();
-        assert!(!clock.is_due());
+        assert_eq!(clock.load().unwrap(), 0, "never looked");
+        clock.save(&1_700_000_000).unwrap();
+        assert_eq!(clock.load().unwrap(), 1_700_000_000);
     }
 
     #[test]
