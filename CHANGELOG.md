@@ -4,6 +4,13 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.38.0] - 2026-12-08
+
+### Ajouté
+
+- Windows : l'adresse d'un lien survolé par la souris s'affiche en bas à
+  gauche de la page, comme dans Chrome ou Edge.
+
 ## [0.37.2] - 2026-12-08
 
 ### Corrigé
