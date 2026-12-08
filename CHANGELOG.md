@@ -4,6 +4,15 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.37.2] - 2026-12-08
+
+### Corrigé
+
+- Android : la page des onglets s'ouvre sur l'onglet actif, au milieu de
+  l'écran, au lieu du haut de la liste ; de même en passant des onglets
+  normaux aux onglets privés.
+- Le cœur de l'app Android se compile de nouveau sous Windows.
+
 ## [0.37.1] - 2026-12-08
 
 ### Ajouté
