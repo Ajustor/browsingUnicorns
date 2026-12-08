@@ -2,19 +2,15 @@
 //! links the OS opens with it, handed by their launch to the profile's open
 //! window (see [`crate::bootstrap::hand_over`]).
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+use application::ports::{DefaultBrowserSetting, Repository};
 use egui::TopBottomPanel;
 use egui_phosphor::regular as icon;
-use infrastructure::default_browser;
 
 use super::command::Command;
-
-/// Written once the user said "Don't ask again".
-const NEVER_ASK: &str = "default-browser-never-ask";
 
 /// How long the known status stays trusted (the user may change it in the
 /// system's settings meanwhile: it is looked at again when the window gets
@@ -32,7 +28,9 @@ pub enum DefaultBrowserCommand {
 pub struct DefaultBrowser {
     requests: Option<Receiver<String>>,
     prompt: bool,
-    never_ask: Option<PathBuf>,
+    /// The user said "Don't ask again".
+    never_ask: Option<Box<dyn Repository<bool>>>,
+    system: Option<Arc<dyn DefaultBrowserSetting>>,
     status: Option<bool>,
     checked: Option<Instant>,
     /// A look running in the background (`xdg-settings` is a process).
@@ -53,6 +51,7 @@ impl DefaultBrowser {
             requests: None,
             prompt: false,
             never_ask: None,
+            system: None,
             status: None,
             checked: None,
             checking: None,
@@ -62,21 +61,22 @@ impl DefaultBrowser {
         }
     }
 
-    /// For the profile's window: it takes the links other launches hand
-    /// over, and offers to become the default browser unless told not to.
-    pub fn for_profile_window(profile_dir: &Path, wake: impl Fn() + Send + Sync + 'static) -> Self {
-        default_browser::refresh_registration();
-        let never_ask = profile_dir.join(NEVER_ASK);
+    /// For the profile's window: it takes the `requests` (links) other
+    /// launches hand over, and offers to become the default browser unless
+    /// told not to.
+    pub fn for_profile_window(
+        system: Arc<dyn DefaultBrowserSetting>,
+        never_ask: Box<dyn Repository<bool>>,
+        requests: Receiver<String>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
-        let requests_wake = wake.clone();
         let mut this = Self {
-            requests: Some(infrastructure::profiles::open_requests(
-                profile_dir,
-                move || requests_wake(),
-            )),
+            requests: Some(requests),
             prompt: false,
-            offer_on_answer: !never_ask.exists(),
+            offer_on_answer: !never_ask.load().unwrap_or(false),
             never_ask: Some(never_ask),
+            system: Some(system),
             status: None,
             checked: None,
             checking: None,
@@ -98,7 +98,10 @@ impl DefaultBrowser {
     /// Starts a look in the background, unless one runs or it isn't
     /// available here.
     fn look(&mut self) {
-        if !default_browser::supported() || self.checking.is_some() {
+        let Some(system) = self.system.clone().filter(|s| s.supported()) else {
+            return;
+        };
+        if self.checking.is_some() {
             return;
         }
         let Some(wake) = self.wake.clone() else {
@@ -108,7 +111,7 @@ impl DefaultBrowser {
         self.checking = Some(rx);
         self.checked = Some(Instant::now());
         std::thread::spawn(move || {
-            let _ = tx.send(default_browser::is_default());
+            let _ = tx.send(system.is_default());
             wake();
         });
     }
@@ -135,7 +138,7 @@ impl DefaultBrowser {
     /// tell yet, or not available on this system). An old answer is looked
     /// at again in the background.
     pub fn status(&mut self) -> Option<bool> {
-        if !default_browser::supported() {
+        if !self.system.as_ref().is_some_and(|s| s.supported()) {
             return None;
         }
         self.poll();
@@ -151,14 +154,17 @@ impl DefaultBrowser {
         match command {
             DefaultBrowserCommand::Make => {
                 self.checked = None;
-                default_browser::make_default()
+                match &self.system {
+                    Some(system) => system.make_default(),
+                    None => Ok(()),
+                }
             }
             DefaultBrowserCommand::NotNow => Ok(()),
             DefaultBrowserCommand::NeverAsk => {
-                if let Some(path) = &self.never_ask
-                    && let Err(e) = std::fs::write(path, "")
+                if let Some(never_ask) = &self.never_ask
+                    && let Err(e) = never_ask.save(&true)
                 {
-                    log::warn!("{}: {e}", path.display());
+                    log::warn!("{e}");
                 }
                 Ok(())
             }

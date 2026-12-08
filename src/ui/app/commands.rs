@@ -401,7 +401,7 @@ impl BrowserApp {
             }
             Command::SetLanguage(choice) => {
                 self.language = choice;
-                if let Err(e) = language::choose_language(choice) {
+                if let Err(e) = language::choose_language(&self.services.language, choice) {
                     self.report(e);
                 }
             }

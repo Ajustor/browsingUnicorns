@@ -125,6 +125,12 @@ fn web_app_manager(dir: &std::path::Path, profile: &ProfileId) -> application::W
     )
 }
 
+/// Where this computer's interface language is kept: `device.toml`.
+pub fn language_store() -> crate::ui::LanguageStore {
+    infrastructure::DeviceFile::default_location()
+        .map(|f| Box::new(f) as Box<dyn Repository<domain::LanguageChoice>>)
+}
+
 pub fn build(
     cc: &eframe::CreationContext<'_>,
     exit_slot: ExitSlot,
@@ -342,7 +348,17 @@ pub fn build(
     // The profile's window takes the links later launches hand over.
     let default_browser = if holds_profile {
         let ctx = cc.egui_ctx.clone();
-        DefaultBrowser::for_profile_window(&profile_dir, move || ctx.request_repaint())
+        infrastructure::default_browser::refresh_registration();
+        let wake = ctx.clone();
+        DefaultBrowser::for_profile_window(
+            Arc::new(infrastructure::default_browser::SystemDefaultBrowser),
+            // Written once the user said "Don't ask again".
+            Box::new(infrastructure::FlagFile(
+                profile_dir.join("default-browser-never-ask"),
+            )),
+            infrastructure::profiles::open_requests(&profile_dir, move || wake.request_repaint()),
+            move || ctx.request_repaint(),
+        )
     } else {
         DefaultBrowser::inert()
     };
@@ -400,6 +416,7 @@ pub fn build(
             builtin_extensions: infrastructure::builtin_extensions(),
             downloads_dir: infrastructure::downloads_dir(),
             desktop_dark: Box::new(infrastructure::system_theme::dark),
+            language: language_store(),
         },
     ))
 }

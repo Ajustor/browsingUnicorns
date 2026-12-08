@@ -115,6 +115,8 @@ pub struct Services {
     pub builtin_extensions: bool,
     /// The system's downloads folder.
     pub downloads_dir: Option<std::path::PathBuf>,
+    /// Where this computer's interface language is kept.
+    pub language: super::LanguageStore,
     /// Whether the desktop is dark, where the window is not told (X11).
     pub desktop_dark: Box<dyn Fn() -> Option<bool>>,
 }
@@ -195,7 +197,7 @@ impl BrowserApp {
             shield: None,
             window_title: String::new(),
             window_title_parts: None,
-            language: super::device_language(),
+            language: super::device_language(&services.language),
             last_persist: Instant::now(),
             last_sleep_check: Instant::now(),
             page_focused: false,

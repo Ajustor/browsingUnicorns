@@ -677,3 +677,13 @@ pub trait DesktopEngine: WebEngine {
     /// served.
     fn extension_url(&self, id: &ExtensionId, path: &str) -> Option<String>;
 }
+
+/// Whether this browser is the system's default one, and making it so.
+pub trait DefaultBrowserSetting: Send + Sync {
+    /// Whether this system lets the browser become the default one.
+    fn supported(&self) -> bool;
+    /// Whether it is (`None`: unknown). Blocking (it may run a program).
+    fn is_default(&self) -> Option<bool>;
+    /// Makes it the default browser, or opens where the user does it.
+    fn make_default(&self) -> Result<(), String>;
+}
