@@ -13,7 +13,7 @@ pub mod sync;
 pub mod user_scripts;
 pub mod webapps;
 
-pub use browser::{Browser, CredentialAnswer, PendingCredential, Target};
+pub use browser::{Browser, BrowserImport, CredentialAnswer, PendingCredential, Target};
 pub use error::BrowserError;
 pub use extensions::ExtensionManager;
 pub use profiles::{ProfileManager, ProfilesError};

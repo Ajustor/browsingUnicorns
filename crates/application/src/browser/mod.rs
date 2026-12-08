@@ -13,6 +13,7 @@ use crate::ports::{EngineEvent, Profile, WebEngine};
 use crate::sync::RemoteDevice;
 
 mod credentials;
+mod import;
 mod library;
 mod navigation;
 mod sync;
@@ -22,6 +23,7 @@ mod tabs;
 mod test_support;
 
 pub use credentials::{CredentialAnswer, PendingCredential};
+pub use import::BrowserImport;
 
 /// Where to load a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

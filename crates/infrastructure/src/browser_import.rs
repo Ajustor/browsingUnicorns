@@ -5,7 +5,76 @@
 
 use std::path::{Path, PathBuf};
 
+use application::ports::{
+    BrowserFamily, BrowserImports, ImportError, ImportSource, ImportedBookmark, ImportedLogin,
+};
+use domain::{Visit, WebAddress};
 use serde_json::Value;
+
+/// The browsers of this computer and the files they export.
+pub struct LocalBrowsers;
+
+impl BrowserImports for LocalBrowsers {
+    fn sources(&self) -> Vec<ImportSource> {
+        sources()
+    }
+
+    fn bookmarks(&self, source: &ImportSource) -> Result<Vec<ImportedBookmark>, ImportError> {
+        read_bookmarks(source).map(bookmarks).map_err(ImportError)
+    }
+
+    fn history(&self, source: &ImportSource, limit: usize) -> Result<Vec<Visit>, ImportError> {
+        let found = read_history(source, limit).map_err(ImportError)?;
+        Ok(found
+            .into_iter()
+            .filter_map(|v| {
+                Some(Visit {
+                    address: WebAddress::parse(&v.url).ok()?,
+                    title: v.title,
+                    at: v.at,
+                })
+            })
+            .collect())
+    }
+
+    fn bookmarks_file(&self, file: &Path) -> Result<Vec<ImportedBookmark>, ImportError> {
+        Ok(bookmarks(parse_html(&read(file)?)))
+    }
+
+    fn passwords_file(&self, file: &Path) -> Result<Vec<ImportedLogin>, ImportError> {
+        let found = parse_passwords_csv(&read(file)?).map_err(ImportError)?;
+        Ok(found
+            .into_iter()
+            .filter_map(|l| {
+                Some(ImportedLogin {
+                    address: WebAddress::parse(&l.url).ok()?,
+                    username: l.username,
+                    password: l.password,
+                })
+            })
+            .collect())
+    }
+}
+
+/// The text of an exported file.
+fn read(file: &Path) -> Result<String, ImportError> {
+    std::fs::read_to_string(file)
+        .map_err(|e| ImportError(i18n::notices::read_failed(&file.display(), &e)))
+}
+
+/// Those of `found` with a web address.
+fn bookmarks(found: Vec<Imported>) -> Vec<ImportedBookmark> {
+    found
+        .into_iter()
+        .filter_map(|b| {
+            Some(ImportedBookmark {
+                address: WebAddress::parse(&b.url).ok()?,
+                title: b.title,
+                folder: b.folder,
+            })
+        })
+        .collect()
+}
 
 /// A bookmark found in another browser, with its folder (names separated
 /// by `/`, empty at the top).
@@ -27,33 +96,14 @@ pub struct ImportedVisit {
 
 /// A sign-in from an exported passwords file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImportedLogin {
+pub struct CsvLogin {
     pub url: String,
     pub username: String,
     pub password: String,
 }
 
-/// How a browser keeps its profile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// `Bookmarks` (JSON) and `History` (SQLite).
-    Chromium,
-    /// `places.sqlite`: bookmarks and history.
-    Firefox,
-}
-
-/// A browser found on this computer, whose bookmarks and history can be
-/// imported.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Source {
-    pub name: &'static str,
-    pub kind: Kind,
-    /// Its (default) profile folder.
-    pub profile: PathBuf,
-}
-
 /// The browsers installed here with a profile: Chromium's, then Firefox.
-pub fn sources() -> Vec<Source> {
+pub fn sources() -> Vec<ImportSource> {
     let mut found = chromium_sources();
     found.extend(firefox_source());
     found
@@ -61,7 +111,7 @@ pub fn sources() -> Vec<Source> {
 
 /// The Chromium browsers installed here with bookmarks or a history
 /// (default profile).
-fn chromium_sources() -> Vec<Source> {
+fn chromium_sources() -> Vec<ImportSource> {
     // Where each keeps its "User Data", under the per-user data folder.
     let browsers: &[(&str, &[&str])] = if cfg!(windows) {
         &[
@@ -101,9 +151,9 @@ fn chromium_sources() -> Vec<Source> {
             profile.extend(parts.iter());
             profile.push("Default");
             let found = profile.join("Bookmarks").is_file() || profile.join("History").is_file();
-            found.then_some(Source {
-                name,
-                kind: Kind::Chromium,
+            found.then(|| ImportSource {
+                name: (*name).to_owned(),
+                family: BrowserFamily::Chromium,
                 profile,
             })
         })
@@ -111,7 +161,7 @@ fn chromium_sources() -> Vec<Source> {
 }
 
 /// Firefox's profile in use, if Firefox is installed here.
-fn firefox_source() -> Option<Source> {
+fn firefox_source() -> Option<ImportSource> {
     let root = if cfg!(windows) {
         dirs::data_dir()?.join("Mozilla").join("Firefox")
     } else if cfg!(target_os = "macos") {
@@ -126,11 +176,14 @@ fn firefox_source() -> Option<Source> {
     } else {
         PathBuf::from(path)
     };
-    profile.join("places.sqlite").is_file().then_some(Source {
-        name: "Firefox",
-        kind: Kind::Firefox,
-        profile,
-    })
+    profile
+        .join("places.sqlite")
+        .is_file()
+        .then(|| ImportSource {
+            name: "Firefox".to_owned(),
+            family: BrowserFamily::Firefox,
+            profile,
+        })
 }
 
 /// The profile Firefox opens, from its `profiles.ini`: the one an
@@ -174,32 +227,33 @@ fn firefox_profile(ini: &str) -> Option<(String, bool)> {
 }
 
 /// The bookmarks of a browser found here.
-pub fn read_bookmarks(source: &Source) -> Result<Vec<Imported>, String> {
-    match source.kind {
-        Kind::Chromium => {
+pub fn read_bookmarks(source: &ImportSource) -> Result<Vec<Imported>, String> {
+    match source.family {
+        BrowserFamily::Chromium => {
             let file = source.profile.join("Bookmarks");
             if !file.is_file() {
                 return Ok(Vec::new());
             }
             read_chromium(&file)
         }
-        Kind::Firefox => sqlite::firefox_bookmarks(&source.profile.join("places.sqlite")),
+        BrowserFamily::Firefox => sqlite::firefox_bookmarks(&source.profile.join("places.sqlite")),
     }
 }
 
 /// The history of a browser found here: each page once, at its last
 /// visit, the most recent first (at most what this browser keeps).
-pub fn read_history(source: &Source) -> Result<Vec<ImportedVisit>, String> {
-    let limit = domain::BrowsingHistory::CAPACITY;
-    match source.kind {
-        Kind::Chromium => {
+pub fn read_history(source: &ImportSource, limit: usize) -> Result<Vec<ImportedVisit>, String> {
+    match source.family {
+        BrowserFamily::Chromium => {
             let file = source.profile.join("History");
             if !file.is_file() {
                 return Ok(Vec::new());
             }
             sqlite::chromium_history(&file, limit)
         }
-        Kind::Firefox => sqlite::firefox_history(&source.profile.join("places.sqlite"), limit),
+        BrowserFamily::Firefox => {
+            sqlite::firefox_history(&source.profile.join("places.sqlite"), limit)
+        }
     }
 }
 
@@ -346,7 +400,7 @@ fn decode(html: &str) -> String {
 
 /// The sign-ins of a passwords file exported as CSV (Chrome, Edge, Firefox,
 /// Bitwarden...): its columns are found by their header.
-pub fn parse_passwords_csv(text: &str) -> Result<Vec<ImportedLogin>, String> {
+pub fn parse_passwords_csv(text: &str) -> Result<Vec<CsvLogin>, String> {
     let mut rows = csv_rows(text.trim_start_matches('\u{feff}')).into_iter();
     let header: Vec<String> = rows
         .next()
@@ -369,7 +423,7 @@ pub fn parse_passwords_csv(text: &str) -> Result<Vec<ImportedLogin>, String> {
             if address.is_empty() || password.is_empty() {
                 return None;
             }
-            Some(ImportedLogin {
+            Some(CsvLogin {
                 url: address.to_owned(),
                 username: row
                     .get(user)
@@ -794,7 +848,7 @@ mod tests {
                       empty,https://nopass.org/,me,,\n";
         assert_eq!(
             parse_passwords_csv(chrome).unwrap(),
-            [ImportedLogin {
+            [CsvLogin {
                 url: "https://site.org/login".into(),
                 username: "me@mail.org".into(),
                 password: "p,a\"ss".into(),

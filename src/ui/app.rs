@@ -94,12 +94,20 @@ pub struct BrowserApp {
     gtk_wake: std::cell::OnceCell<Option<super::gtk_wake::GtkWake>>,
     /// The installed applications; the one this window is, if any.
     webapps: super::webapps::WebAppsUi,
+    services: Services,
     /// A private window's web view data. Last: dropped (deleted) after the
     /// web views.
     private_data: Option<PrivateDataDir>,
 }
 
 /// Extensions, user scripts and the storage of their page scripts.
+/// What the window reaches outside the browser through the
+/// application's ports, the adapters chosen by bootstrap.
+pub struct Services {
+    /// Other browsers and their exported files.
+    pub imports: std::sync::Arc<dyn application::ports::BrowserImports>,
+}
+
 pub struct AddOns {
     pub extensions: ExtensionsRunner,
     /// The extensions' toolbar buttons and popups.
@@ -134,6 +142,7 @@ impl BrowserApp {
         drm: Option<infrastructure::DrmReset>,
         favicons_dir: Option<std::path::PathBuf>,
         webapps: super::webapps::WebAppsUi,
+        services: Services,
     ) -> Self {
         let AddOns {
             extensions,
@@ -187,6 +196,7 @@ impl BrowserApp {
             #[cfg(target_os = "linux")]
             gtk_wake: std::cell::OnceCell::new(),
             webapps,
+            services,
             private_data,
         };
         app.offer_release_notes();

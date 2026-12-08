@@ -25,7 +25,7 @@ use infrastructure::sync::SyncConfigFile;
 use crate::Args;
 use crate::ui::{
     AddOns, BlockerRunner, BrowserApp, DefaultBrowser, ExitSlot, ExtensionBar, ExtensionsRunner,
-    ProfilesRunner, SyncRunner, Updates, UserScriptsRunner, WebAppsUi,
+    ProfilesRunner, Services, SyncRunner, Updates, UserScriptsRunner, WebAppsUi,
 };
 
 /// What a window runs: a private one leaves the profile alone.
@@ -385,6 +385,9 @@ pub fn build(
         // The sites' icons, for the tabs asleep; none kept for a private one.
         (!args.private).then(|| profile_dir.join("favicons")),
         webapps,
+        Services {
+            imports: Arc::new(infrastructure::browser_import::LocalBrowsers),
+        },
     ))
 }
 

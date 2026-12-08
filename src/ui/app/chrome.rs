@@ -350,6 +350,7 @@ impl BrowserApp {
                     clear_site_data: self.browser.engine().can_clear_site_data(),
                     reset_drm: self.drm.is_some(),
                     default_download_dir: crate::ui::downloads_dir(),
+                    imports: self.services.imports.as_ref(),
                 },
                 unseen_notes,
                 update_waiting: matches!(

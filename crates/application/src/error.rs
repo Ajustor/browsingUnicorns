@@ -1,11 +1,13 @@
 use std::fmt;
 
-use crate::ports::{EngineError, RepositoryError};
+use crate::ports::{EngineError, ImportError, RepositoryError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowserError {
     Engine(EngineError),
     Storage(RepositoryError),
+    /// Nothing could be read from where the user imports.
+    Import(ImportError),
 }
 
 impl fmt::Display for BrowserError {
@@ -13,6 +15,7 @@ impl fmt::Display for BrowserError {
         match self {
             Self::Engine(e) => f.write_str(&i18n::errors::application::web_engine_failed(e)),
             Self::Storage(e) => f.write_str(&i18n::errors::application::storage_failed(e)),
+            Self::Import(e) => e.fmt(f),
         }
     }
 }
@@ -24,6 +27,12 @@ impl From<RepositoryError> for BrowserError {
 }
 
 impl std::error::Error for BrowserError {}
+
+impl From<ImportError> for BrowserError {
+    fn from(e: ImportError) -> Self {
+        Self::Import(e)
+    }
+}
 
 impl From<EngineError> for BrowserError {
     fn from(e: EngineError) -> Self {

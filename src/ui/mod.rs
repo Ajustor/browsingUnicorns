@@ -53,7 +53,7 @@ pub use updates::Updates;
 pub use user_scripts::UserScriptsRunner;
 pub use webapps::WebAppsUi;
 
-pub use app::{AddOns, BrowserApp, ExitSlot};
+pub use app::{AddOns, BrowserApp, ExitSlot, Services};
 
 pub const APP_NAME: &str = "Browsing Unicorns";
 

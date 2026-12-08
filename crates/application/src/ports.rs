@@ -1,12 +1,12 @@
 //! Ports: what the use cases need from the outside world.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use domain::{
     AppManifest, Bookmarks, BrowsingHistory, Credentials, DeviceId, DeviceRecord, Extension,
     ExtensionId, Extensions, IconCandidate, ProfileId, SeenCookies, SessionSnapshot, Settings,
-    SiteCookie, TabId, Timestamp, UserScript, UserScriptId, UserScripts, WebAddress, WebApp,
+    SiteCookie, TabId, Timestamp, UserScript, UserScriptId, UserScripts, Visit, WebAddress, WebApp,
     WebAppId,
 };
 
@@ -440,4 +440,66 @@ pub trait AppLaunchers: Send + Sync {
 /// Reads a site's web app manifest when its page could not. Blocking.
 pub trait AppManifests: Send + Sync {
     fn fetch(&self, url: &str) -> Option<AppManifest>;
+}
+
+/// How a browser keeps its profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserFamily {
+    /// Chrome, Edge, Brave, Vivaldi…
+    Chromium,
+    Firefox,
+}
+
+/// A browser found on this computer, whose bookmarks and history can be
+/// imported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportSource {
+    pub name: String,
+    pub family: BrowserFamily,
+    /// Its (default) profile folder.
+    pub profile: PathBuf,
+}
+
+/// A bookmark found elsewhere, with its folder (names separated by `/`,
+/// empty at the top).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedBookmark {
+    pub address: WebAddress,
+    pub title: String,
+    pub folder: String,
+}
+
+/// A sign-in from an exported passwords file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedLogin {
+    pub address: WebAddress,
+    pub username: String,
+    pub password: String,
+}
+
+/// What could not be read, as the user is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportError(pub String);
+
+impl fmt::Display for ImportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ImportError {}
+
+/// What other browsers and their exported files hold. Reads files: quick
+/// enough for the UI thread (as before), but not free.
+pub trait BrowserImports: Send + Sync {
+    /// The browsers installed here with a profile.
+    fn sources(&self) -> Vec<ImportSource>;
+    fn bookmarks(&self, source: &ImportSource) -> Result<Vec<ImportedBookmark>, ImportError>;
+    /// Each page once, at its last visit, the most recent first, at most
+    /// `limit`.
+    fn history(&self, source: &ImportSource, limit: usize) -> Result<Vec<Visit>, ImportError>;
+    /// Bookmarks exported as an HTML file (every browser can).
+    fn bookmarks_file(&self, file: &Path) -> Result<Vec<ImportedBookmark>, ImportError>;
+    /// Passwords exported as a CSV file.
+    fn passwords_file(&self, file: &Path) -> Result<Vec<ImportedLogin>, ImportError>;
 }

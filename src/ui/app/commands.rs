@@ -211,90 +211,45 @@ impl BrowserApp {
     /// a bookmarks or passwords file); says how much came.
     fn import(&mut self, from: command::ImportFrom) -> Result<(), String> {
         use command::ImportFrom;
-        use infrastructure::browser_import;
-        let read = |file: &std::path::Path| {
-            std::fs::read_to_string(file)
-                .map_err(|e| i18n::notices::read_failed(&file.display(), &e))
-        };
-        // What could not be read, told after what came.
-        let mut errors = Vec::new();
-        let text = match from {
+        let imports = self.services.imports.clone();
+        let (text, errors) = match from {
             ImportFrom::Browser(source) => {
-                let added = match browser_import::read_bookmarks(&source) {
-                    Ok(found) => self.add_bookmarks(source.name, found)?,
-                    Err(e) => {
-                        errors.push(e);
-                        0
-                    }
-                };
-                let pages = match browser_import::read_history(&source) {
-                    Ok(found) => {
-                        let visits = found.into_iter().filter_map(|v| {
-                            Some(domain::Visit {
-                                address: domain::WebAddress::parse(&v.url).ok()?,
-                                title: v.title,
-                                at: v.at,
-                            })
-                        });
-                        self.browser
-                            .import_history(visits)
-                            .map_err(|e| e.to_string())?
-                    }
-                    Err(e) => {
-                        errors.push(e);
-                        0
-                    }
-                };
-                if errors.len() == 2 {
-                    return Err(errors.join(" "));
-                }
-                i18n::notices::browser_imported(added, pages, source.name)
+                let got = self
+                    .browser
+                    .import_browser(imports.as_ref(), &source)
+                    .map_err(|e| e.to_string())?;
+                (
+                    i18n::notices::browser_imported(got.bookmarks, got.pages, &source.name),
+                    got.errors,
+                )
             }
             ImportFrom::Html(file) => {
-                let found = browser_import::parse_html(&read(&file)?);
-                let from = i18n::notices::html_file();
-                let added = self.add_bookmarks(from, found)?;
-                i18n::notices::bookmarks_imported(added, from)
-            }
-            ImportFrom::Passwords(file) => {
-                let found = browser_import::parse_passwords_csv(&read(&file)?)?;
-                let items = found.into_iter().filter_map(|l| {
-                    Some((
-                        domain::WebAddress::parse(&l.url).ok()?,
-                        l.username,
-                        l.password,
-                    ))
-                });
                 let added = self
                     .browser
-                    .import_credentials(items)
+                    .import_bookmarks_file(imports.as_ref(), &file)
                     .map_err(|e| e.to_string())?;
-                i18n::notices::passwords_imported(added)
+                (
+                    i18n::notices::bookmarks_imported(added, i18n::notices::html_file()),
+                    Vec::new(),
+                )
+            }
+            ImportFrom::Passwords(file) => {
+                let added = self
+                    .browser
+                    .import_passwords_file(imports.as_ref(), &file)
+                    .map_err(|e| e.to_string())?;
+                (i18n::notices::passwords_imported(added), Vec::new())
             }
         };
+        // What could not be read, told after what came.
         self.notice = Some(Notice {
             error: !errors.is_empty(),
             text: std::iter::once(text)
-                .chain(errors)
+                .chain(errors.iter().map(ToString::to_string))
                 .collect::<Vec<_>>()
                 .join(" "),
         });
         Ok(())
-    }
-
-    /// Adds bookmarks `from` another browser in a folder named after it.
-    fn add_bookmarks(
-        &mut self,
-        from: &str,
-        found: Vec<infrastructure::browser_import::Imported>,
-    ) -> Result<usize, String> {
-        let items = found.into_iter().filter_map(|b| {
-            let address = domain::WebAddress::parse(&b.url).ok()?;
-            Some((address, b.title, b.folder))
-        });
-        self.browser
-            .import_bookmarks(&i18n::notices::imported_folder(from), items)
-            .map_err(|e| e.to_string())
     }
 
     /// Removes what was asked, and says what it did.

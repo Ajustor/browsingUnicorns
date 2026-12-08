@@ -8,7 +8,7 @@ use super::profiles::ProfileCommand;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportFrom {
     /// A browser found here: its bookmarks and history.
-    Browser(infrastructure::browser_import::Source),
+    Browser(application::ports::ImportSource),
     /// Bookmarks exported as an HTML file (Safari...).
     Html(std::path::PathBuf),
     /// Passwords exported as a CSV file.
