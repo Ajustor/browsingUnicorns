@@ -12,6 +12,7 @@
 
 mod bootstrap;
 mod cli_link;
+mod engine;
 mod ui;
 
 use updater::AppInfo;

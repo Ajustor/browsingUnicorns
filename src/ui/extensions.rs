@@ -1,6 +1,7 @@
 //! Extensions on the desktop: installs in the background, and the
 //! "Extensions" view of the side panel.
 
+use application::ports::DesktopEngine as _;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -178,11 +179,13 @@ impl ExtensionsRunner {
 pub struct ExtensionsView<'a> {
     pub support: ExtensionSupport,
     /// Where the browser serves the extensions' pages (it runs them itself).
-    pub origins: Option<infrastructure::extension_server::Origins>,
+    /// The browser serves the extensions' pages (its own extension
+    /// support), not the web view.
+    pub served: bool,
     pub runner: &'a ExtensionsRunner,
     pub user_scripts: &'a super::user_scripts::UserScriptsRunner,
     /// Which background pages run (to inspect them).
-    pub engine: &'a infrastructure::WryEngine,
+    pub engine: &'a crate::engine::Engine,
 }
 
 /// What the view keeps between frames.
@@ -308,7 +311,7 @@ impl ExtensionsPanel {
             return;
         }
         let extensions = runner.extensions();
-        let note = if view.origins.is_some() {
+        let note = if view.served {
             i18n::extensions::note_with_popups()
         } else {
             i18n::extensions::note_in_tabs()
@@ -328,7 +331,14 @@ impl ExtensionsPanel {
                         ui.separator();
                     }
                     let inspect = view.engine.has_background(&e.id);
-                    extension_row(ui, e, view.origins, inspect, commands);
+                    // Its options page, where the browser serves it.
+                    let served = view.served.then(|| {
+                        e.options
+                            .as_deref()
+                            .and_then(|o| view.engine.extension_url(&e.id, o))
+                            .and_then(|u| WebAddress::parse(&u).ok())
+                    });
+                    extension_row(ui, e, served, inspect, commands);
                 }
             },
         );
@@ -393,7 +403,7 @@ pub fn add_on_head(
 fn extension_row(
     ui: &mut egui::Ui,
     e: &Extension,
-    origins: Option<infrastructure::extension_server::Origins>,
+    served: Option<Option<WebAddress>>,
     inspect: bool,
     commands: &mut Vec<Command>,
 ) {
@@ -409,9 +419,9 @@ fn extension_row(
         ui.add(egui::Label::new(RichText::new(&e.description).size(12.5).weak()).wrap());
     }
     ui.horizontal_wrapped(|ui| {
-        match origins {
+        match served {
             // The browser serves the pages: the popup goes in this panel.
-            Some(origins) => {
+            Some(options_page) => {
                 if e.popup.is_some() {
                     let response = ui.add_enabled(
                         e.enabled,
@@ -429,8 +439,7 @@ fn extension_row(
                         });
                     }
                 }
-                if let Some(options) = &e.options
-                    && let Ok(page) = WebAddress::parse(&origins.url(&e.id, options))
+                if let Some(page) = options_page
                     && ui
                         .add_enabled(
                             e.enabled,

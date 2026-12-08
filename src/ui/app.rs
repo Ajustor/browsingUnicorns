@@ -2,13 +2,14 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::engine::Engine;
 use application::Browser;
+use application::ports::DesktopEngine as _;
 use application::ports::{
     EngineEvent, PageReport, PageShortcut, PageSource, Viewport, WebEngine as _,
 };
 use domain::{GroupId, TabId};
 use egui::{CentralPanel, Frame, ViewportCommand};
-use infrastructure::WryEngine;
 use updater::ExitAction;
 
 use super::blocker::BlockerRunner;
@@ -38,7 +39,7 @@ mod commands;
 pub type ExitSlot = Arc<Mutex<Option<ExitAction>>>;
 
 pub struct BrowserApp {
-    browser: Browser<WryEngine>,
+    browser: Browser<Engine>,
     /// The tab whose page shows an element in full screen (a video).
     page_fullscreen: Option<TabId>,
     /// The tabs' page icons.
@@ -110,6 +111,12 @@ pub struct Services {
     pub imports: std::sync::Arc<dyn application::ports::BrowserImports>,
     /// The browser's other windows.
     pub windows: std::sync::Arc<dyn application::ports::Windows>,
+    /// The browser runs the extensions itself (not the web view).
+    pub builtin_extensions: bool,
+    /// The system's downloads folder.
+    pub downloads_dir: Option<std::path::PathBuf>,
+    /// Whether the desktop is dark, where the window is not told (X11).
+    pub desktop_dark: Box<dyn Fn() -> Option<bool>>,
 }
 
 pub struct AddOns {
@@ -134,7 +141,7 @@ const SLEEP_CHECK_EVERY: Duration = Duration::from_secs(30);
 impl BrowserApp {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        browser: Browser<WryEngine>,
+        browser: Browser<Engine>,
         events: Receiver<EngineEvent>,
         mut updates: Updates,
         sync: SyncRunner,
@@ -555,9 +562,9 @@ impl BrowserApp {
 }
 
 /// The panels in the desktop's colors where the window is not told them
-/// (X11): as read for the pages (see `infrastructure::system_theme`).
-fn follow_desktop_colors(ctx: &egui::Context) {
-    let Some(dark) = infrastructure::system_theme::dark() else {
+/// (X11), as `dark` reads them.
+fn follow_desktop_colors(ctx: &egui::Context, dark: &dyn Fn() -> Option<bool>) {
+    let Some(dark) = dark() else {
         return;
     };
     let theme = if dark {
@@ -583,7 +590,7 @@ fn close_context_menu(ctx: &egui::Context) {
 impl eframe::App for BrowserApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.browser.engine_mut().pump();
-        follow_desktop_colors(ctx);
+        follow_desktop_colors(ctx, self.services.desktop_dark.as_ref());
         self.drain_engine_events();
         self.open_handed_over(ctx);
         if self.downloads.running() > 0 {

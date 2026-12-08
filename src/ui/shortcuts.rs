@@ -1,5 +1,5 @@
+use application::ports::KeyPress;
 use egui::{Key, KeyboardShortcut, Modifiers};
-use infrastructure::KeyPress;
 
 use super::command::Command;
 use super::library::LibraryView;

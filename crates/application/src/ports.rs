@@ -605,3 +605,75 @@ pub trait ProtectedMedia: Send + Sync {
     /// Has it reset at the next start (the web engine holds it now).
     fn reset_at_next_start(&self) -> Result<(), String>;
 }
+
+/// A key pressed with its modifiers; `key` is named like egui names it
+/// (`T`, `Tab`, `Left`, `F5`...).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KeyPress {
+    pub key: String,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// What the site of a page showed of its connection (the engine tells).
+/// One certificate of a site's chain (the site's own first).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CertificateInfo {
+    /// Common name of the subject, or the whole name.
+    pub subject: String,
+    /// Organization and common name of the issuer.
+    pub issuer: String,
+    /// The DNS names it covers (subject alternative names).
+    pub names: Vec<String>,
+    /// `YYYY-MM-DD HH:MM UTC`.
+    pub valid_from: String,
+    pub valid_until: String,
+    pub expired: bool,
+    pub serial: String,
+    /// SHA-256 of the DER bytes, `AB:CD:...`.
+    pub sha256: String,
+}
+
+/// How a page's connection is secured.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteSecurity {
+    /// Protocol, key exchange and cipher (`TLS 1.3, X25519, AES_128_GCM`).
+    pub connection: String,
+    /// The site's certificate first, then its issuers'.
+    pub chain: Vec<CertificateInfo>,
+}
+
+/// A site's security, or why it isn't known.
+pub type Certificates = Result<SiteSecurity, String>;
+
+/// What a desktop window needs of its web engine besides [`WebEngine`]:
+/// running its event loop, the keys it takes from the pages, what it shows
+/// of a site and of the extensions' pages.
+pub trait DesktopEngine: WebEngine {
+    /// Runs what the engine has waiting (GTK's events on Linux).
+    fn pump(&mut self);
+    /// The natural size of the extension popup shown, once known.
+    fn panel_size(&self) -> Option<(u32, u32)>;
+    /// The keys the engine takes from the pages for the browser.
+    fn set_shortcuts(&mut self, keys: Vec<KeyPress>);
+    /// The keys of [`Self::set_shortcuts`] pressed in a page since last
+    /// asked.
+    fn take_key_presses(&mut self) -> Vec<KeyPress>;
+    /// Gives the keyboard back to the window.
+    fn focus_window(&self);
+    /// Whether a page got the keyboard since last asked.
+    fn take_page_focused(&mut self) -> bool;
+    /// What the site of `tab` showed of its connection, where the engine
+    /// tells.
+    fn site_security(&self, tab: TabId) -> Option<Certificates>;
+    /// What the ad blocker stopped on `tab`'s page, where the engine counts.
+    fn blocked_count(&self, tab: TabId) -> Option<u32>;
+    /// The extensions whose background page stopped since last asked.
+    fn take_stopped_backgrounds(&mut self) -> Vec<ExtensionId>;
+    /// Whether extension `id`'s background page runs (to inspect it).
+    fn has_background(&self, id: &ExtensionId) -> bool;
+    /// The address of `path` in extension `id`, where extensions are
+    /// served.
+    fn extension_url(&self, id: &ExtensionId, path: &str) -> Option<String>;
+}

@@ -2,6 +2,7 @@
 //! panel around the page, and what stands in for a page (an extension's
 //! window, a crashed page).
 
+use application::ports::DesktopEngine as _;
 use application::ports::WebEngine as _;
 use egui::TopBottomPanel;
 
@@ -178,7 +179,7 @@ impl BrowserApp {
                 .response
                 .rect
         });
-        let actions = if crate::ui::builtin_extensions() {
+        let actions = if self.services.builtin_extensions {
             self.bar.actions(ctx, self.extensions.extensions())
         } else {
             Vec::new()
@@ -329,8 +330,7 @@ impl BrowserApp {
                 },
                 extensions: ExtensionsView {
                     support: self.browser.engine().extension_support(),
-                    origins: crate::ui::builtin_extensions()
-                        .then(infrastructure::extension_server::Origins::desktop),
+                    served: self.services.builtin_extensions,
                     runner: &self.extensions,
                     engine: self.browser.engine(),
                     user_scripts: &self.user_scripts,
@@ -349,7 +349,7 @@ impl BrowserApp {
                     credentials: self.browser.credentials(),
                     clear_site_data: self.browser.engine().can_clear_site_data(),
                     reset_drm: self.drm.is_some(),
-                    default_download_dir: crate::ui::downloads_dir(),
+                    default_download_dir: self.services.downloads_dir.as_deref(),
                     imports: self.services.imports.as_ref(),
                 },
                 unseen_notes,

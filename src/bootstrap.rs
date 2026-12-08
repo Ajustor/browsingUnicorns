@@ -397,6 +397,9 @@ pub fn build(
         Services {
             imports: Arc::new(infrastructure::browser_import::LocalBrowsers),
             windows,
+            builtin_extensions: infrastructure::builtin_extensions(),
+            downloads_dir: infrastructure::downloads_dir(),
+            desktop_dark: Box::new(infrastructure::system_theme::dark),
         },
     ))
 }

@@ -2,10 +2,10 @@
 //! certificate the site showed (its chain), in a bar under the toolbar
 //! (the page's native view would hide anything drawn over it).
 
+use application::ports::{CertificateInfo, Certificates};
 use domain::WebAddress;
 use egui::{CollapsingHeader, RichText, TopBottomPanel};
 use egui_phosphor::regular as icon;
-use infrastructure::certificates::{CertificateInfo, Certificates};
 
 /// The site whose information is shown.
 pub struct SiteInfo {

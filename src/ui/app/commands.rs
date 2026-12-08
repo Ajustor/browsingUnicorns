@@ -1,6 +1,7 @@
 //! Command dispatch: what the window does for each [`Command`] its
 //! chrome, its shortcuts and its pages ask for.
 
+use application::ports::DesktopEngine as _;
 use application::ports::{PageSource, WebEngine as _};
 use domain::TabId;
 
