@@ -407,6 +407,10 @@ pub trait ExtensionPackages: Send + Sync {
     /// Deletes the files of extensions that are not in `keep` (left over by
     /// a removal that could not finish).
     fn prune(&self, keep: &Extensions);
+    /// The icon of extension `id`'s toolbar button (PNG), if it has one.
+    fn action_icon(&self, _id: &ExtensionId) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// User scripts' files: downloads a `.user.js` (and what it `@require`s),

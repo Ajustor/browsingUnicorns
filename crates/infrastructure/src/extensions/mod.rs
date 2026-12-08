@@ -17,7 +17,9 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use application::ports::{ExtensionError, ExtensionPackages, ExtensionSource};
+use application::ports::{
+    ExtensionError, ExtensionPackages, ExtensionSource, Repository, RepositoryError,
+};
 use data_encoding::BASE64;
 use domain::{Extension, ExtensionId, Extensions, RuleSet};
 
@@ -137,36 +139,25 @@ pub struct UpdateClock {
 }
 
 impl UpdateClock {
-    /// Updates are looked for this often.
-    pub const EVERY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
-
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
     }
+}
 
-    fn now() -> u64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs())
-    }
-
-    /// Whether the last look is older than [`Self::EVERY`] (or never was).
-    pub fn is_due(&self) -> bool {
-        let last = fs::read_to_string(&self.path)
+impl Repository<domain::Timestamp> for UpdateClock {
+    /// Never looked: 0.
+    fn load(&self) -> Result<domain::Timestamp, RepositoryError> {
+        Ok(fs::read_to_string(&self.path)
             .ok()
             .and_then(|t| t.trim().parse::<u64>().ok())
-            .unwrap_or(0);
-        Self::now().saturating_sub(last) >= Self::EVERY.as_secs()
+            .unwrap_or(0))
     }
 
-    /// Remembers that the extensions were just looked up.
-    pub fn mark(&self) {
+    fn save(&self, value: &domain::Timestamp) -> Result<(), RepositoryError> {
         if let Some(dir) = self.path.parent() {
             let _ = fs::create_dir_all(dir);
         }
-        if let Err(e) = fs::write(&self.path, Self::now().to_string()) {
-            log::warn!("extensions: {}: {e}", self.path.display());
-        }
+        fs::write(&self.path, value.to_string()).map_err(|e| crate::files::error(&self.path, e))
     }
 }
 
@@ -417,6 +408,12 @@ impl ExtensionPackages for ExtensionFolder {
                 log::warn!("extensions: removing {}: {e}", entry.path().display());
             }
         }
+    }
+
+    fn action_icon(&self, id: &ExtensionId) -> Option<Vec<u8>> {
+        let dir = extension_dir(&self.dir, id);
+        let path = manifest::action_icon(&dir)?;
+        fs::read(dir.join(path.trim_start_matches('/'))).ok()
     }
 }
 

@@ -1,6 +1,7 @@
 //! Extensions on the desktop: installs in the background, and the
 //! "Extensions" view of the side panel.
 
+use application::extensions::UpdateCheck;
 use application::ports::DesktopEngine as _;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -12,8 +13,6 @@ use application::ports::{ExtensionError, ExtensionSource, ExtensionSupport, WebE
 use domain::{Extension, ExtensionId, Extensions, WebAddress};
 use egui::{Button, RichText};
 use egui_phosphor::regular as icon;
-
-use infrastructure::extensions::UpdateClock;
 
 use super::command::Command;
 use super::panel_kit::{self, card, field, primary_button};
@@ -29,7 +28,7 @@ pub struct ExtensionsRunner {
     manager: ExtensionManager,
     /// When the stores were last asked for updates; `None`: never (a
     /// private window).
-    update_clock: Option<UpdateClock>,
+    update_clock: Option<UpdateCheck>,
     next_update_check: Instant,
     updates_tx: Sender<Vec<Extension>>,
     updates_rx: Receiver<Vec<Extension>>,
@@ -57,7 +56,7 @@ fn source_of(input: &str) -> Option<ExtensionSource> {
 impl ExtensionsRunner {
     pub fn new(
         manager: ExtensionManager,
-        update_clock: Option<UpdateClock>,
+        update_clock: Option<UpdateCheck>,
         repaint: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let (tx, rx) = mpsc::channel();
@@ -113,10 +112,9 @@ impl ExtensionsRunner {
             return;
         }
         self.next_update_check = Instant::now() + UPDATE_CHECK_EVERY;
-        if !clock.is_due() || self.manager.extensions().items().is_empty() {
+        if self.manager.extensions().items().is_empty() || !clock.take_if_due() {
             return;
         }
-        clock.mark();
         let (packages, installed) = (self.manager.packages(), self.manager.versions());
         let (tx, repaint) = (self.updates_tx.clone(), self.repaint.clone());
         std::thread::spawn(move || {

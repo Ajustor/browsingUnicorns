@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use anyhow::Context as _;
+use application::extensions::UpdateCheck;
 use application::ports::{Repository, WebEngine as _};
 use application::{Browser, ExtensionManager, ProfileManager, Target, UserScriptManager};
 use domain::{Extensions, ProfileId, Profiles, Settings, UserScripts, WebApp, WebAppId};
@@ -240,18 +241,23 @@ pub fn build(
     // Handed to the engine before the first tab: it installs them with it.
     // None in a private window: an empty list in memory, and no package
     // folder (loading prunes it).
+    let packages: Arc<dyn application::ports::ExtensionPackages> = if setup.extensions {
+        Arc::new(ExtensionFolder::new(
+            profile_dir.join("extensions"),
+            infrastructure::extensions::ureq_download(),
+        ))
+    } else {
+        Arc::new(NoPackages)
+    };
     let extensions = if setup.extensions {
         ExtensionManager::load(
             Box::new(JsonRepository::new(profile_dir.join("extensions.json"))),
-            Arc::new(ExtensionFolder::new(
-                profile_dir.join("extensions"),
-                infrastructure::extensions::ureq_download(),
-            )),
+            packages.clone(),
         )
     } else {
         ExtensionManager::load(
             Box::new(MemoryRepository::<Extensions>::default()),
-            Arc::new(NoPackages),
+            packages.clone(),
         )
     }
     .context("could not read the extensions")?;
@@ -323,9 +329,14 @@ pub fn build(
     let sync = SyncRunner::new(Arc::new(groups), move || ctx.request_repaint());
     let ctx = cc.egui_ctx.clone();
     // Kept up to date from their stores (not from a private window).
-    let update_clock = setup
-        .extensions
-        .then(|| UpdateClock::new(profile_dir.join("extensions").join(".last-update-check")));
+    let update_clock = setup.extensions.then(|| {
+        UpdateCheck::new(
+            Box::new(UpdateClock::new(
+                profile_dir.join("extensions").join(".last-update-check"),
+            )),
+            Box::new(infrastructure::SystemClock),
+        )
+    });
     let extensions = ExtensionsRunner::new(extensions, update_clock, move || ctx.request_repaint());
     let ctx = cc.egui_ctx.clone();
     let user_scripts = UserScriptsRunner::new(user_scripts, move || ctx.request_repaint());
@@ -393,7 +404,7 @@ pub fn build(
         sync,
         AddOns {
             extensions,
-            bar: ExtensionBar::new(files_dir.join("extensions")),
+            bar: ExtensionBar::new(packages),
             user_scripts,
             hub,
             blocker,
