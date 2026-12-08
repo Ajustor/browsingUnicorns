@@ -203,6 +203,8 @@ pub fn show(
         commands: &mut Vec<Command>,
     ) -> egui::Response {
         let text = tab_ink(tab, active);
+        // An inactive tab's fill goes under its content: reserved first.
+        let under = ui.painter().add(egui::Shape::Noop);
         // Narrow: its icon alone (and its close button when active).
         let compact = width.is_some_and(|w| w < COMPACT_BELOW);
         // The whole tab is clickable, and dragged to move it; sensed before
@@ -296,7 +298,7 @@ pub fn show(
         } else {
             response
         };
-        tab_response(ui, &response, tab, active, session, commands);
+        tab_response(ui, &response, under, tab, active, chrome, session, commands);
         response
     }
 
@@ -327,6 +329,7 @@ pub fn show(
         commands: &mut Vec<Command>,
     ) -> egui::Response {
         let text = tab_ink(tab, active);
+        let under = ui.painter().add(egui::Shape::Noop);
         let response = ui
             .scope_builder(
                 egui::UiBuilder::new()
@@ -357,23 +360,40 @@ pub fn show(
             )
             .response
             .on_hover_text(tab.display_title());
-        tab_response(ui, &response, tab, active, session, commands);
+        tab_response(ui, &response, under, tab, active, chrome, session, commands);
         response
     }
 
-    /// What a whole tab does: hover, click, middle click, menu.
+    /// What a whole tab does: hover, click, middle click, menu. Its marks
+    /// are unicorns-ui's tab strip's: an inactive tab filled in `under`
+    /// (lit under the pointer), the active one with a bar along its top.
+    #[allow(clippy::too_many_arguments)]
     fn tab_response(
         ui: &egui::Ui,
         response: &egui::Response,
+        under: egui::layers::ShapeIdx,
         tab: &Tab,
         active: bool,
+        chrome: &unicorns_ui::Palette,
         session: &Session,
         commands: &mut Vec<Command>,
     ) {
-        // Over the title or the close button too, which sit on top of it.
-        if !active && response.contains_pointer() {
+        let r = response.rect;
+        if active {
+            let bar = egui::Rect::from_min_max(
+                egui::pos2(r.left() + BAR_INSET, r.top()),
+                egui::pos2(r.right() - BAR_INSET, r.top() + BAR_HEIGHT),
+            );
+            ui.painter().rect_filled(bar, 1.0, active_bar(chrome));
+        } else {
+            // Over the title or the close button too, which sit on top of it.
+            let fill = if response.contains_pointer() {
+                chrome.chrome_text.gamma_multiply(28.0 / 255.0)
+            } else {
+                chrome.chrome_text.gamma_multiply(14.0 / 255.0)
+            };
             ui.painter()
-                .rect_filled(response.rect, TAB_CORNERS, Color32::from_white_alpha(28));
+                .set(under, egui::epaint::RectShape::filled(r, TAB_CORNERS, fill));
         }
         // Shown beside the active tab (a split view).
         let partner = is_split_partner(session, tab);
@@ -400,6 +420,16 @@ const TAB_CORNERS: egui::CornerRadius = egui::CornerRadius {
     sw: 0,
     se: 0,
 };
+
+/// The active tab's bar: its height, and how far it stays from the tab's
+/// rounded corners (unicorns-ui's).
+const BAR_HEIGHT: f32 = 2.0;
+const BAR_INSET: f32 = 8.0;
+
+/// The active tab's bar: the accent, made to stand out (3:1) on the tab.
+fn active_bar(chrome: &unicorns_ui::Palette) -> Color32 {
+    unicorns_ui::color::readable_on(chrome.accent, chrome.night, 3.0)
+}
 
 /// Room for the tab search's button, right of the tabs.
 const SEARCH_BUTTON: f32 = 34.0;
@@ -614,6 +644,15 @@ fn title_bar(ui: &egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_active_tabs_bar_stands_out_on_both_chromes() {
+        for private in [false, true] {
+            let chrome = crate::ui::theme::chrome_of(private);
+            let ratio = unicorns_ui::color::contrast(active_bar(&chrome), chrome.night);
+            assert!(ratio >= 3.0, "private {private}: {ratio}");
+        }
+    }
 
     #[test]
     fn shrunk_tabs_share_the_room_between_bounds() {
