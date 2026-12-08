@@ -36,7 +36,12 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,6 +114,20 @@ fun TabsScreen(c: BrowserController) {
         }
         val grid = rememberLazyGridState()
         val drag = remember { TabDrag() }
+        // On opening (and on switching series): the active tab's card in the
+        // middle of the screen, not the top of the list.
+        LaunchedEffect(private) {
+            val index = tabs.indexOfFirst { it.id == c.state.active }
+            if (index < 0) {
+                grid.scrollToItem(0)
+                return@LaunchedEffect
+            }
+            grid.scrollToItem(index)
+            val item = snapshotFlow { grid.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } }
+                .filterNotNull().first()
+            val viewport = grid.layoutInfo.viewportEndOffset - grid.layoutInfo.viewportStartOffset
+            grid.scrollBy((item.offset.y + item.size.height / 2 - viewport / 2).toFloat())
+        }
         LazyVerticalGrid(
             state = grid,
             columns = GridCells.Fixed(2),

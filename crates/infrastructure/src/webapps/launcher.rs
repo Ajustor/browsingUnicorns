@@ -320,6 +320,28 @@ mod imp {
         let _ = std::fs::remove_file(path(dir, app));
     }
 
+    /// Without `desktop` (the Android core built on Windows), no `windows`
+    /// crate: no shortcut.
+    #[cfg(not(feature = "desktop"))]
+    mod shortcut {
+        use std::path::Path;
+
+        pub fn write(
+            lnk: &Path,
+            _: &Path,
+            _: &str,
+            _: &Path,
+            _: &str,
+            _: &str,
+        ) -> Result<(), String> {
+            Err(format!(
+                "{}: no shortcuts without the desktop feature",
+                lnk.display()
+            ))
+        }
+    }
+
+    #[cfg(feature = "desktop")]
     mod shortcut {
         use std::path::Path;
 
@@ -394,7 +416,7 @@ mod imp {
 /// The AppUserModelID of this process, application `id`'s (Windows): its
 /// window groups with its shortcut on the taskbar, not with the browser.
 pub fn set_process_app_id(id: &WebAppId) {
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "desktop"))]
     // Safety: a plain call, before any window is made.
     unsafe {
         let id = windows::core::HSTRING::from(app_user_model_id(id));
@@ -402,6 +424,6 @@ pub fn set_process_app_id(id: &WebAppId) {
             log::warn!("AppUserModelID: {e}");
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(not(all(windows, feature = "desktop")))]
     let _ = id;
 }
