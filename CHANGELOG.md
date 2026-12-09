@@ -4,6 +4,13 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.39.1] - 2026-12-09
+
+### Corrigé
+
+- F11 met la fenêtre en plein écran, la page seule, et l'en sort : il
+  n'avait aucun effet sur ordinateur.
+
 ## [0.39.0] - 2026-12-08
 
 ### Modifié
