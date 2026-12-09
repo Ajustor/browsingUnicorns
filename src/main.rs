@@ -12,6 +12,7 @@
 
 mod bootstrap;
 mod cli_link;
+mod engine;
 mod ui;
 
 use updater::AppInfo;
@@ -44,7 +45,7 @@ fn main() -> eframe::Result<()> {
     // The .app / AppImage puts `browsingUnicorns` on the PATH.
     cli_link::install_in_background();
     // Before the window: every message follows it.
-    ui::apply_language(ui::device_language());
+    ui::apply_language(ui::device_language(&bootstrap::language_store()));
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(ui::APP_NAME)
         .with_app_id("browsingUnicorns")

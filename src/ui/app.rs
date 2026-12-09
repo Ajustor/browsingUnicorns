@@ -2,11 +2,14 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::engine::Engine;
 use application::Browser;
-use application::ports::{EngineEvent, PageSource, Viewport, WebEngine as _};
-use domain::{GroupId, TabId, WebAddress};
+use application::ports::DesktopEngine as _;
+use application::ports::{
+    EngineEvent, PageReport, PageShortcut, PageSource, Viewport, WebEngine as _,
+};
+use domain::{GroupId, TabId};
 use egui::{CentralPanel, Frame, ViewportCommand};
-use infrastructure::{PrivateDataDir, WryEngine};
 use updater::ExitAction;
 
 use super::blocker::BlockerRunner;
@@ -36,7 +39,7 @@ mod commands;
 pub type ExitSlot = Arc<Mutex<Option<ExitAction>>>;
 
 pub struct BrowserApp {
-    browser: Browser<WryEngine>,
+    browser: Browser<Engine>,
     /// The tab whose page shows an element in full screen (a video).
     page_fullscreen: Option<TabId>,
     /// The tabs' page icons.
@@ -86,7 +89,7 @@ pub struct BrowserApp {
     find_bar: super::find_bar::FindBar,
     close_requested: bool,
     /// The DRM data this window can reset (Windows, the profile's window).
-    drm: Option<infrastructure::DrmReset>,
+    drm: Option<Box<dyn application::ports::ProtectedMedia>>,
     /// Started again once closed (a DRM reset).
     relaunch: bool,
     /// Wakes the window when GTK has work (`None` inside: couldn't start).
@@ -94,12 +97,30 @@ pub struct BrowserApp {
     gtk_wake: std::cell::OnceCell<Option<super::gtk_wake::GtkWake>>,
     /// The installed applications; the one this window is, if any.
     webapps: super::webapps::WebAppsUi,
+    services: Services,
     /// A private window's web view data. Last: dropped (deleted) after the
     /// web views.
-    private_data: Option<PrivateDataDir>,
+    private_data: Option<super::Guard>,
 }
 
 /// Extensions, user scripts and the storage of their page scripts.
+/// What the window reaches outside the browser through the
+/// application's ports, the adapters chosen by bootstrap.
+pub struct Services {
+    /// Other browsers and their exported files.
+    pub imports: std::sync::Arc<dyn application::ports::BrowserImports>,
+    /// The browser's other windows.
+    pub windows: std::sync::Arc<dyn application::ports::Windows>,
+    /// The browser runs the extensions itself (not the web view).
+    pub builtin_extensions: bool,
+    /// The system's downloads folder.
+    pub downloads_dir: Option<std::path::PathBuf>,
+    /// Where this computer's interface language is kept.
+    pub language: super::LanguageStore,
+    /// Whether the desktop is dark, where the window is not told (X11).
+    pub desktop_dark: Box<dyn Fn() -> Option<bool>>,
+}
+
 pub struct AddOns {
     pub extensions: ExtensionsRunner,
     /// The extensions' toolbar buttons and popups.
@@ -122,18 +143,19 @@ const SLEEP_CHECK_EVERY: Duration = Duration::from_secs(30);
 impl BrowserApp {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        browser: Browser<WryEngine>,
+        browser: Browser<Engine>,
         events: Receiver<EngineEvent>,
         mut updates: Updates,
         sync: SyncRunner,
         add_ons: AddOns,
         profiles: ProfilesRunner,
         exit_slot: ExitSlot,
-        private_data: Option<PrivateDataDir>,
+        private_data: Option<super::Guard>,
         default_browser: super::default_browser::DefaultBrowser,
-        drm: Option<infrastructure::DrmReset>,
+        drm: Option<Box<dyn application::ports::ProtectedMedia>>,
         favicons_dir: Option<std::path::PathBuf>,
         webapps: super::webapps::WebAppsUi,
+        services: Services,
     ) -> Self {
         let AddOns {
             extensions,
@@ -175,7 +197,7 @@ impl BrowserApp {
             shield: None,
             window_title: String::new(),
             window_title_parts: None,
-            language: super::device_language(),
+            language: super::device_language(&services.language),
             last_persist: Instant::now(),
             last_sleep_check: Instant::now(),
             page_focused: false,
@@ -187,6 +209,7 @@ impl BrowserApp {
             #[cfg(target_os = "linux")]
             gtk_wake: std::cell::OnceCell::new(),
             webapps,
+            services,
             private_data,
         };
         app.offer_release_notes();
@@ -238,12 +261,8 @@ impl BrowserApp {
             }
         }
         let changes = self.browser.has_unsynced_changes();
-        if self.sync.is_due(changes)
-            && let Some(config) = self.sync.config()
-        {
-            let (device, name) = (config.device.clone(), config.device_name.clone());
-            let record = self.browser.sync_record(device, &name);
-            self.sync.start(record);
+        if self.sync.is_due(changes) {
+            self.sync.start(&mut self.browser);
         }
         if let Some(wait) = self.sync.next_check(changes) {
             ctx.request_repaint_after(wait);
@@ -374,55 +393,34 @@ impl BrowserApp {
 
     fn drain_engine_events(&mut self) {
         while let Ok(event) = self.events.try_recv() {
-            if let EngineEvent::PageMessage { from, url, body } = &event {
-                // What a page offers to be installed as an application.
-                if let PageSource::Tab(tab) = from
-                    && self.webapps.page_message(*tab, body)
-                {
-                    continue;
-                }
-                // The password manager's page script: a sign-in was sent
-                // (in the top frame: only its script there has the token).
-                if infrastructure::page_scripts::credentials::is_report(body) {
-                    if let Some((username, password)) =
-                        infrastructure::page_scripts::credentials::submitted(body)
-                        && let PageSource::Tab(tab) = from
-                        && !self.is_private()
-                    {
-                        self.browser.offer_credential(*tab, &username, &password);
+            // What the browser's page scripts reported: the browser acts
+            // on it; what is offered and the shortcuts are the window's.
+            if let EngineEvent::PageReport { from, report } = &event {
+                match report {
+                    PageReport::AppInfo(info) => {
+                        if let PageSource::Tab(tab) = from {
+                            self.webapps.page_report(*tab, (**info).clone());
+                        }
+                        continue;
                     }
-                    continue;
-                }
-                // Ctrl/Cmd+F, Ctrl/Cmd+P typed in a page (WebKit leaves them).
-                if let Some(key) = infrastructure::page_scripts::focus::shortcut(body) {
-                    self.run(match key {
-                        'f' => Command::OpenFind,
-                        _ => Command::Print,
-                    });
-                    continue;
-                }
-                // Where a YouTube video is: a tab put to sleep starts it
-                // again there.
-                if let Some((url, seconds)) = infrastructure::page_scripts::media::position(body) {
-                    if let PageSource::Tab(tab) = from
-                        && let Ok(address) = WebAddress::parse(&url)
-                    {
-                        self.browser.media_position(*tab, address, seconds);
+                    PageReport::Shortcut(key) => {
+                        self.run(match key {
+                            PageShortcut::Find => Command::OpenFind,
+                            PageShortcut::Print => Command::Print,
+                        });
+                        continue;
                     }
-                    continue;
-                }
-                // A page got the keyboard (WebKit, where the web view
-                // doesn't say): as WebView2's own focus event.
-                if infrastructure::page_scripts::focus::focused(body) {
-                    if let PageSource::Tab(tab) = from {
-                        self.page_focused = true;
-                        if let Err(e) = self.browser.handle(EngineEvent::PageFocused { tab: *tab })
-                        {
-                            self.report(e);
+                    // Nothing of a private window is saved.
+                    PageReport::SignIn { .. } if self.is_private() => continue,
+                    PageReport::Focused => {
+                        if let PageSource::Tab(_) = from {
+                            self.page_focused = true;
                         }
                     }
-                    continue;
+                    PageReport::SignIn { .. } | PageReport::MediaPosition { .. } => {}
                 }
+            }
+            if let EngineEvent::PageMessage { from, url, body } = &event {
                 let mut host = BrowserHub {
                     browser: &mut self.browser,
                     extensions: self.extensions.extensions(),
@@ -566,9 +564,9 @@ impl BrowserApp {
 }
 
 /// The panels in the desktop's colors where the window is not told them
-/// (X11): as read for the pages (see `infrastructure::system_theme`).
-fn follow_desktop_colors(ctx: &egui::Context) {
-    let Some(dark) = infrastructure::system_theme::dark() else {
+/// (X11), as `dark` reads them.
+fn follow_desktop_colors(ctx: &egui::Context, dark: &dyn Fn() -> Option<bool>) {
+    let Some(dark) = dark() else {
         return;
     };
     let theme = if dark {
@@ -594,7 +592,7 @@ fn close_context_menu(ctx: &egui::Context) {
 impl eframe::App for BrowserApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.browser.engine_mut().pump();
-        follow_desktop_colors(ctx);
+        follow_desktop_colors(ctx, self.services.desktop_dark.as_ref());
         self.drain_engine_events();
         self.open_handed_over(ctx);
         if self.downloads.running() > 0 {

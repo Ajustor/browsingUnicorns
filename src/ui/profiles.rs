@@ -8,7 +8,6 @@ use application::{ProfileManager, ProfilesError};
 use domain::{PROFILE_COLORS, Profile, ProfileId};
 use egui::{Button, Color32, RichText, Sense, TextEdit, Vec2};
 use egui_phosphor::regular as icon;
-use infrastructure::profiles::{ProfileLock, open_window};
 
 use super::command::Command;
 use super::panel_kit::{
@@ -19,7 +18,8 @@ use super::panel_kit::{
 pub struct ProfilesRunner {
     manager: ProfileManager,
     /// Held while this window runs: other windows see the profile open.
-    _lock: Option<ProfileLock>,
+    _lock: Option<super::Guard>,
+    windows: std::sync::Arc<dyn application::ports::Windows>,
     open: HashSet<ProfileId>,
     checked: Option<Instant>,
     /// The window had the focus when the panel last showed.
@@ -31,10 +31,15 @@ pub struct ProfilesRunner {
 const REFRESH_EVERY: Duration = Duration::from_secs(4);
 
 impl ProfilesRunner {
-    pub fn new(manager: ProfileManager, lock: Option<ProfileLock>) -> Self {
+    pub fn new(
+        manager: ProfileManager,
+        lock: Option<super::Guard>,
+        windows: std::sync::Arc<dyn application::ports::Windows>,
+    ) -> Self {
         Self {
             manager,
             _lock: lock,
+            windows,
             open: HashSet::new(),
             checked: None,
             focused: true,
@@ -82,11 +87,15 @@ impl ProfilesRunner {
     pub fn run(&mut self, command: ProfileCommand) -> Result<(), String> {
         self.checked = None;
         let result = match command {
-            ProfileCommand::Add(name) => self
-                .manager
-                .add(&name)
-                .and_then(|id| open_window(&id).map_err(|e| storage(e.to_string()))),
-            ProfileCommand::Open(id) => open_window(&id).map_err(|e| storage(e.to_string())),
+            ProfileCommand::Add(name) => self.manager.add(&name).and_then(|id| {
+                self.windows
+                    .profile(&id)
+                    .map_err(|e| storage(e.to_string()))
+            }),
+            ProfileCommand::Open(id) => self
+                .windows
+                .profile(&id)
+                .map_err(|e| storage(e.to_string())),
             ProfileCommand::Rename(id, name) => self.manager.rename(&id, &name),
             ProfileCommand::SetColor(id, color) => self.manager.set_color(&id, color),
             ProfileCommand::Remove(id) => self.manager.remove(&id),

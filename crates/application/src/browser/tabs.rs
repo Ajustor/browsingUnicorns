@@ -170,6 +170,25 @@ impl<E: WebEngine> Browser<E> {
         self.close_tabs(&[id]);
     }
 
+    /// Moves tab `id`'s page to a window of its own, which `open` makes,
+    /// and closes the tab. Not the last tab, nor one without a page.
+    /// Whether it moved.
+    pub fn detach_tab<Er>(
+        &mut self,
+        id: TabId,
+        open: impl FnOnce(&WebAddress) -> Result<(), Er>,
+    ) -> Result<bool, Er> {
+        if self.session.len() < 2 {
+            return Ok(false);
+        }
+        let Some(address) = self.session.tab(id).and_then(|t| t.address()).cloned() else {
+            return Ok(false);
+        };
+        open(&address)?;
+        self.close_tab(id);
+        Ok(true)
+    }
+
     /// Closes `ids`, then shows the tab active after them: once, so that a
     /// sleeping tab of the batch is not woken just before it closes.
     fn close_tabs(&mut self, ids: &[TabId]) {
@@ -285,6 +304,29 @@ mod tests {
             ]
         );
         assert_eq!(b.session().active_id(), Some(id));
+    }
+
+    #[test]
+    fn a_tab_is_detached_unless_it_is_the_last_one() {
+        let mut b = browser();
+        let first = b.open_tab(None).unwrap();
+        finish(&mut b, first, "https://a.com/");
+        let opened = std::cell::RefCell::new(Vec::new());
+        let open = |a: &WebAddress| -> Result<(), ()> {
+            opened.borrow_mut().push(a.to_string());
+            Ok(())
+        };
+        assert_eq!(b.detach_tab(first, open), Ok(false), "the last tab");
+        let second = b.open_tab(None).unwrap();
+        finish(&mut b, second, "https://b.com/");
+        assert_eq!(b.detach_tab(second, open), Ok(true));
+        assert_eq!(*opened.borrow(), ["https://b.com/"]);
+        assert!(b.session().tab(second).is_none(), "closed here");
+        let third = b.open_tab(None).unwrap();
+        assert_eq!(b.detach_tab(third, open), Ok(false), "no page yet");
+        finish(&mut b, third, "https://c.com/");
+        assert_eq!(b.detach_tab(third, |_| Err("no window")), Err("no window"));
+        assert!(b.session().tab(third).is_some(), "kept when it failed");
     }
 
     #[test]

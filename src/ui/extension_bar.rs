@@ -2,12 +2,12 @@
 //! their popups: a native view laid over the page, under the button.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use application::ports::ExtensionPackages;
 use domain::{ExtensionId, Extensions, TabId};
 use egui::{Button, Rect, TextureHandle, TextureOptions, Vec2};
-use infrastructure::extensions::{extension_dir, manifest};
 
 use super::command::Command;
 
@@ -30,7 +30,7 @@ pub struct OpenPopup {
 }
 
 pub struct ExtensionBar {
-    dir: PathBuf,
+    packages: Arc<dyn ExtensionPackages>,
     /// Decoded icons, by extension, with the version they are of.
     icons: HashMap<ExtensionId, (String, Option<TextureHandle>)>,
     pub popup: Option<OpenPopup>,
@@ -43,9 +43,9 @@ pub struct ExtensionBar {
 pub const DEFAULT_POPUP: Vec2 = Vec2::new(360.0, 480.0);
 
 impl ExtensionBar {
-    pub fn new(extensions_dir: PathBuf) -> Self {
+    pub fn new(packages: Arc<dyn ExtensionPackages>) -> Self {
         Self {
-            dir: extensions_dir,
+            packages,
             icons: HashMap::new(),
             popup: None,
             closed: None,
@@ -65,9 +65,7 @@ impl ExtensionBar {
             return icon.clone();
         }
         let icon = (|| {
-            let dir = extension_dir(&self.dir, id);
-            let path = manifest::action_icon(&dir)?;
-            let bytes = std::fs::read(dir.join(path.trim_start_matches('/'))).ok()?;
+            let bytes = self.packages.action_icon(id)?;
             let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
                 .ok()?
                 .to_rgba8();

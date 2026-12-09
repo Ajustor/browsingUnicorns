@@ -4,9 +4,8 @@
 
 use application::CredentialAnswer;
 use domain::SiteCookie;
-use infrastructure::page_scripts::credentials::{is_report, submitted};
 
-use crate::{MobileBrowser, MobileError, PageTarget};
+use crate::{MobileBrowser, MobileError};
 
 /// A sign-in the user is asked to save.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -75,28 +74,6 @@ impl From<&SiteCookie> for CookieInfo {
             same_site: c.same_site.clone(),
             expires: c.expires,
         }
-    }
-}
-
-impl MobileBrowser {
-    /// A sign-in reported by the password manager's page script, handled
-    /// here; `false` for any other message. `BUBridge` is in every frame:
-    /// a report without the token (that only the script of the top frame
-    /// has) is dropped, so a frame cannot offer a password for the site it
-    /// sits in.
-    pub(crate) fn credential_message(&self, from: &PageTarget, message: &str) -> bool {
-        if !is_report(message) {
-            return false;
-        }
-        let Some((username, password)) = submitted(message) else {
-            return true;
-        };
-        if let PageTarget::Tab { tab } = from {
-            self.lock()
-                .browser
-                .offer_credential(domain::TabId::new(*tab), &username, &password);
-        }
-        true
     }
 }
 

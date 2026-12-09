@@ -78,6 +78,36 @@ impl DeviceFile {
     }
 }
 
+/// The interface's language chosen on this computer.
+impl application::ports::Repository<LanguageChoice> for DeviceFile {
+    fn load(&self) -> Result<LanguageChoice, RepositoryError> {
+        self.language()
+    }
+    fn save(&self, value: &LanguageChoice) -> Result<(), RepositoryError> {
+        self.set_language(*value)
+    }
+}
+
+/// A yes or no kept as a file being there (a "don't ask again").
+pub struct FlagFile(pub PathBuf);
+
+impl application::ports::Repository<bool> for FlagFile {
+    fn load(&self) -> Result<bool, RepositoryError> {
+        Ok(self.0.exists())
+    }
+    fn save(&self, value: &bool) -> Result<(), RepositoryError> {
+        let result = if *value {
+            std::fs::write(&self.0, "")
+        } else {
+            match std::fs::remove_file(&self.0) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        };
+        result.map_err(|e| files::error(&self.0, e))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,6 +1,7 @@
 //! Command dispatch: what the window does for each [`Command`] its
 //! chrome, its shortcuts and its pages ask for.
 
+use application::ports::DesktopEngine as _;
 use application::ports::{PageSource, WebEngine as _};
 use domain::TabId;
 
@@ -55,12 +56,12 @@ impl BrowserApp {
             Command::ClearBrowsingData(what) => self.clear_browsing_data(what),
             Command::ResetDrm => {
                 let Some(drm) = &self.drm else { return };
-                match drm.request() {
+                match drm.reset_at_next_start() {
                     Ok(()) => {
                         self.relaunch = true;
                         self.close_requested = true;
                     }
-                    Err(e) => self.report(i18n::notices::drm_reset_failed(&e.to_string())),
+                    Err(e) => self.report(i18n::notices::drm_reset_failed(&e)),
                 }
                 return;
             }
@@ -165,7 +166,10 @@ impl BrowserApp {
                 return self.report_err(r);
             }
             Command::OpenPrivateWindow => {
-                let r = infrastructure::profiles::open_private_window(&self.profiles.current().id)
+                let r = self
+                    .services
+                    .windows
+                    .private(&self.profiles.current().id)
                     .map_err(|e| i18n::notices::private_window_failed(&e));
                 return self.report_err(r);
             }
@@ -211,90 +215,45 @@ impl BrowserApp {
     /// a bookmarks or passwords file); says how much came.
     fn import(&mut self, from: command::ImportFrom) -> Result<(), String> {
         use command::ImportFrom;
-        use infrastructure::browser_import;
-        let read = |file: &std::path::Path| {
-            std::fs::read_to_string(file)
-                .map_err(|e| i18n::notices::read_failed(&file.display(), &e))
-        };
-        // What could not be read, told after what came.
-        let mut errors = Vec::new();
-        let text = match from {
+        let imports = self.services.imports.clone();
+        let (text, errors) = match from {
             ImportFrom::Browser(source) => {
-                let added = match browser_import::read_bookmarks(&source) {
-                    Ok(found) => self.add_bookmarks(source.name, found)?,
-                    Err(e) => {
-                        errors.push(e);
-                        0
-                    }
-                };
-                let pages = match browser_import::read_history(&source) {
-                    Ok(found) => {
-                        let visits = found.into_iter().filter_map(|v| {
-                            Some(domain::Visit {
-                                address: domain::WebAddress::parse(&v.url).ok()?,
-                                title: v.title,
-                                at: v.at,
-                            })
-                        });
-                        self.browser
-                            .import_history(visits)
-                            .map_err(|e| e.to_string())?
-                    }
-                    Err(e) => {
-                        errors.push(e);
-                        0
-                    }
-                };
-                if errors.len() == 2 {
-                    return Err(errors.join(" "));
-                }
-                i18n::notices::browser_imported(added, pages, source.name)
+                let got = self
+                    .browser
+                    .import_browser(imports.as_ref(), &source)
+                    .map_err(|e| e.to_string())?;
+                (
+                    i18n::notices::browser_imported(got.bookmarks, got.pages, &source.name),
+                    got.errors,
+                )
             }
             ImportFrom::Html(file) => {
-                let found = browser_import::parse_html(&read(&file)?);
-                let from = i18n::notices::html_file();
-                let added = self.add_bookmarks(from, found)?;
-                i18n::notices::bookmarks_imported(added, from)
-            }
-            ImportFrom::Passwords(file) => {
-                let found = browser_import::parse_passwords_csv(&read(&file)?)?;
-                let items = found.into_iter().filter_map(|l| {
-                    Some((
-                        domain::WebAddress::parse(&l.url).ok()?,
-                        l.username,
-                        l.password,
-                    ))
-                });
                 let added = self
                     .browser
-                    .import_credentials(items)
+                    .import_bookmarks_file(imports.as_ref(), &file)
                     .map_err(|e| e.to_string())?;
-                i18n::notices::passwords_imported(added)
+                (
+                    i18n::notices::bookmarks_imported(added, i18n::notices::html_file()),
+                    Vec::new(),
+                )
+            }
+            ImportFrom::Passwords(file) => {
+                let added = self
+                    .browser
+                    .import_passwords_file(imports.as_ref(), &file)
+                    .map_err(|e| e.to_string())?;
+                (i18n::notices::passwords_imported(added), Vec::new())
             }
         };
+        // What could not be read, told after what came.
         self.notice = Some(Notice {
             error: !errors.is_empty(),
             text: std::iter::once(text)
-                .chain(errors)
+                .chain(errors.iter().map(ToString::to_string))
                 .collect::<Vec<_>>()
                 .join(" "),
         });
         Ok(())
-    }
-
-    /// Adds bookmarks `from` another browser in a folder named after it.
-    fn add_bookmarks(
-        &mut self,
-        from: &str,
-        found: Vec<infrastructure::browser_import::Imported>,
-    ) -> Result<usize, String> {
-        let items = found.into_iter().filter_map(|b| {
-            let address = domain::WebAddress::parse(&b.url).ok()?;
-            Some((address, b.title, b.folder))
-        });
-        self.browser
-            .import_bookmarks(&i18n::notices::imported_folder(from), items)
-            .map_err(|e| e.to_string())
     }
 
     /// Removes what was asked, and says what it did.
@@ -326,20 +285,14 @@ impl BrowserApp {
     /// in a private window (a new one would not share its cookies), nor for
     /// the last tab.
     fn detach_tab(&mut self, id: TabId, geometry: [f32; 4]) -> Result<(), String> {
-        let session = self.browser.session();
-        if self.is_private() || session.len() < 2 {
+        if self.is_private() {
             return Ok(());
         }
-        let Some(address) = session.tab(id).and_then(|t| t.address()) else {
-            return Ok(());
-        };
-        infrastructure::profiles::open_tab_window(
-            &self.profiles.current().id,
-            address.as_str(),
-            geometry,
-        )
-        .map_err(|e| i18n::notices::new_window_failed(&e))?;
-        self.browser.close_tab(id);
+        let windows = self.services.windows.clone();
+        let profile = self.profiles.current().id.clone();
+        self.browser
+            .detach_tab(id, |address| windows.tab(&profile, address, geometry))
+            .map_err(|e| i18n::notices::new_window_failed(&e))?;
         Ok(())
     }
 
@@ -448,7 +401,7 @@ impl BrowserApp {
             }
             Command::SetLanguage(choice) => {
                 self.language = choice;
-                if let Err(e) = language::choose_language(choice) {
+                if let Err(e) = language::choose_language(&self.services.language, choice) {
                     self.report(e);
                 }
             }

@@ -44,27 +44,17 @@ pub use blocker::BlockerRunner;
 pub use default_browser::DefaultBrowser;
 pub use extension_bar::ExtensionBar;
 pub use extensions::ExtensionsRunner;
-pub use language::{apply_language, device_language};
+pub use language::{LanguageStore, apply_language, device_language};
 pub use profiles::ProfilesRunner;
-pub use sync::SyncRunner;
+pub use sync::{SyncRunner, relay_url as sync_relay_url};
 pub use updates::Updates;
 pub use user_scripts::UserScriptsRunner;
 pub use webapps::WebAppsUi;
 
-pub use app::{AddOns, BrowserApp, ExitSlot};
+pub use app::{AddOns, BrowserApp, ExitSlot, Services};
+
+/// Something kept until the window closes (a lock, a folder deleted
+/// then), whatever it is.
+pub type Guard = Box<dyn std::any::Any>;
 
 pub const APP_NAME: &str = "Browsing Unicorns";
-
-/// [`infrastructure::builtin_extensions`], looked up once (an environment
-/// variable read: not each frame).
-fn builtin_extensions() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(infrastructure::builtin_extensions)
-}
-
-/// The system's downloads folder, looked up once (on Linux, a read of
-/// `user-dirs.dirs`: not each frame).
-fn downloads_dir() -> Option<&'static std::path::Path> {
-    static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    DIR.get_or_init(infrastructure::downloads_dir).as_deref()
-}

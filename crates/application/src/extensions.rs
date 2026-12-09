@@ -3,9 +3,11 @@
 
 use std::sync::Arc;
 
-use domain::{Extension, ExtensionId, Extensions};
+use domain::{Extension, ExtensionId, Extensions, Timestamp};
 
-use crate::ports::{ExtensionError, ExtensionPackages, Repository, RepositoryError, WebEngine};
+use crate::ports::{
+    Clock, ExtensionError, ExtensionPackages, Repository, RepositoryError, WebEngine,
+};
 
 pub struct ExtensionManager {
     extensions: Extensions,
@@ -31,6 +33,35 @@ pub fn fetch_updates(
             }
         })
         .collect()
+}
+
+/// When the extensions are looked up in their stores for updates: once a
+/// day, the last time kept across runs.
+pub struct UpdateCheck {
+    last: Box<dyn Repository<Timestamp>>,
+    clock: Box<dyn Clock>,
+}
+
+impl UpdateCheck {
+    /// Updates are looked for this often, in seconds.
+    pub const EVERY: u64 = 24 * 60 * 60;
+
+    pub fn new(last: Box<dyn Repository<Timestamp>>, clock: Box<dyn Clock>) -> Self {
+        Self { last, clock }
+    }
+
+    /// Whether a look is due; if it is, it counts as done now.
+    pub fn take_if_due(&self) -> bool {
+        let now = self.clock.now();
+        let last = self.last.load().unwrap_or(0);
+        if now.saturating_sub(last) < Self::EVERY {
+            return false;
+        }
+        if let Err(e) = self.last.save(&now) {
+            log::warn!("extensions: last update check: {e}");
+        }
+        true
+    }
 }
 
 impl ExtensionManager {
@@ -210,5 +241,37 @@ mod tests {
         assert!(engine.running.is_empty());
         assert!(store.load().unwrap().is_empty());
         assert_eq!(*packages.removed.lock().unwrap(), vec![ID.to_string()]);
+    }
+
+    struct At(u64);
+
+    impl Clock for At {
+        fn now(&self) -> Timestamp {
+            self.0
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct Last(Arc<Mutex<Timestamp>>);
+
+    impl Repository<Timestamp> for Last {
+        fn load(&self) -> Result<Timestamp, RepositoryError> {
+            Ok(*self.0.lock().unwrap())
+        }
+        fn save(&self, value: &Timestamp) -> Result<(), RepositoryError> {
+            *self.0.lock().unwrap() = *value;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn updates_are_looked_for_once_a_day() {
+        let last = Last::default();
+        let day = UpdateCheck::EVERY;
+        let check = |now| UpdateCheck::new(Box::new(last.clone()), Box::new(At(now)));
+        assert!(check(day * 10).take_if_due(), "never looked");
+        assert!(!check(day * 10).take_if_due(), "counted as done");
+        assert!(!check(day * 11 - 1).take_if_due());
+        assert!(check(day * 11).take_if_due());
     }
 }

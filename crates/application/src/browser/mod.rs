@@ -9,10 +9,11 @@ use domain::{
 };
 
 use crate::BrowserError;
-use crate::ports::{EngineEvent, Profile, WebEngine};
+use crate::ports::{EngineEvent, PageReport, PageSource, Profile, WebEngine};
 use crate::sync::RemoteDevice;
 
 mod credentials;
+mod import;
 mod library;
 mod navigation;
 mod sync;
@@ -22,6 +23,7 @@ mod tabs;
 mod test_support;
 
 pub use credentials::{CredentialAnswer, PendingCredential};
+pub use import::BrowserImport;
 
 /// Where to load a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -400,6 +402,7 @@ impl<E: WebEngine> Browser<E> {
                     self.save_dirty(Stores::SETTINGS)?;
                 }
             }
+            EngineEvent::PageReport { from, report } => self.page_report(from, report)?,
             // Answered by the presentation (page scripts' bridge).
             EngineEvent::PageMessage { .. } => {}
             // Shown by the presentation.
@@ -452,6 +455,26 @@ impl<E: WebEngine> Browser<E> {
                     self.activate(tab);
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// What a page script of `from` reported. Only a tab's page reports
+    /// count; what the application offers and the shortcuts are the
+    /// presentation's.
+    fn page_report(&mut self, from: PageSource, report: PageReport) -> Result<(), BrowserError> {
+        let PageSource::Tab(tab) = from else {
+            return Ok(());
+        };
+        match report {
+            PageReport::SignIn { username, password } => {
+                self.offer_credential(tab, &username, &password);
+            }
+            PageReport::MediaPosition { address, seconds } => {
+                self.media_position(tab, address, seconds);
+            }
+            PageReport::Focused => self.handle(EngineEvent::PageFocused { tab })?,
+            PageReport::AppInfo(_) | PageReport::Shortcut(_) => {}
         }
         Ok(())
     }

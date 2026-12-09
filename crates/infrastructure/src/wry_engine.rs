@@ -23,15 +23,7 @@ use crate::extensions::catalog::ExtensionCatalog;
 use crate::page_injection::{self, Handles};
 use crate::page_scripts::{Bridge, Sources, page_scripts};
 
-/// A key pressed with its modifiers; `key` is named like egui names it
-/// (`T`, `Tab`, `Left`, `F5`...).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct KeyPress {
-    pub key: String,
-    pub ctrl: bool,
-    pub shift: bool,
-    pub alt: bool,
-}
+pub use application::ports::KeyPress;
 
 /// A popup's natural width; `settled` once its page is loaded and two
 /// measures agreed.
@@ -365,11 +357,9 @@ fn base_builder<'a>(
             // message source (the top document), WebKit's frame (macOS) or
             // view (Linux) address.
             let url = request.uri().to_string();
-            emit(EngineEvent::PageMessage {
-                from: source.clone(),
-                url: (!url.is_empty()).then_some(url),
-                body: request.into_body(),
-            });
+            if let Some(event) = page_event(source.clone(), Some(url), request.into_body()) {
+                emit(event);
+            }
         });
     match server {
         Some(server) if register => {
@@ -557,7 +547,7 @@ impl WryEngine {
     /// Advances the platform's own event loop where the web view needs it
     /// (GTK on Linux), and hands compiled content rules to the views. Call
     /// once per UI frame.
-    pub fn pump(&mut self) {
+    pub(crate) fn pump(&mut self) {
         #[cfg(target_os = "linux")]
         while gtk::events_pending() {
             gtk::main_iteration_do(false);
@@ -646,7 +636,7 @@ impl WryEngine {
     }
 
     /// The popup's content size in physical pixels, once measured.
-    pub fn panel_size(&self) -> Option<(u32, u32)> {
+    pub(crate) fn panel_size(&self) -> Option<(u32, u32)> {
         *self.panel_size.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -798,13 +788,13 @@ impl WryEngine {
     }
 
     /// Whether extension `id`'s background page runs (it can be inspected).
-    pub fn has_background(&self, id: &ExtensionId) -> bool {
+    pub(crate) fn has_background(&self, id: &ExtensionId) -> bool {
         self.backgrounds.contains_key(id)
     }
 
     /// The keys the browser takes from the pages (its shortcuts). Windows
     /// only: elsewhere a page with the focus keeps its keys.
-    pub fn set_shortcuts(&mut self, keys: impl IntoIterator<Item = KeyPress>) {
+    pub(crate) fn set_shortcuts(&mut self, keys: impl IntoIterator<Item = KeyPress>) {
         #[cfg(windows)]
         {
             *self.shortcuts.borrow_mut() = keys.into_iter().collect();
@@ -815,7 +805,7 @@ impl WryEngine {
 
     /// Gives the keyboard back to the window (from the page that has it),
     /// for the address bar.
-    pub fn focus_window(&self) {
+    pub(crate) fn focus_window(&self) {
         if let Some(view) = self.shown.and_then(|tab| self.views.get(&tab))
             && let Err(e) = view.focus_parent()
         {
@@ -825,7 +815,7 @@ impl WryEngine {
 
     /// How `tab`'s page connection is secured, once the engine told.
     /// Windows only: elsewhere the system's web view doesn't tell.
-    pub fn site_security(&self, tab: TabId) -> Option<crate::certificates::Certificates> {
+    pub(crate) fn site_security(&self, tab: TabId) -> Option<crate::certificates::Certificates> {
         #[cfg(windows)]
         return self.security.get(&tab).and_then(|s| s.borrow().clone());
         #[cfg(not(windows))]
@@ -839,7 +829,7 @@ impl WryEngine {
 
     /// What the ad blocker stopped on `tab`'s page. Windows only: WebKit
     /// doesn't tell what its content rules block.
-    pub fn blocked_count(&self, tab: TabId) -> Option<u32> {
+    pub(crate) fn blocked_count(&self, tab: TabId) -> Option<u32> {
         #[cfg(windows)]
         return self.blocked.get(&tab).map(|b| b.get());
         #[cfg(not(windows))]
@@ -851,7 +841,7 @@ impl WryEngine {
 
     /// Whether a page took the keyboard since the last call (the window's
     /// own fields must then let it go).
-    pub fn take_page_focused(&mut self) -> bool {
+    pub(crate) fn take_page_focused(&mut self) -> bool {
         #[cfg(windows)]
         return self.page_focused.replace(false);
         #[cfg(not(windows))]
@@ -860,12 +850,12 @@ impl WryEngine {
 
     /// The background pages stopped (or restarted) since the last call: the
     /// extension hub forgets they were listening.
-    pub fn take_stopped_backgrounds(&mut self) -> Vec<ExtensionId> {
+    pub(crate) fn take_stopped_backgrounds(&mut self) -> Vec<ExtensionId> {
         std::mem::take(&mut self.stopped_backgrounds)
     }
 
     /// The shortcuts pressed in a page since the last call.
-    pub fn take_key_presses(&mut self) -> Vec<KeyPress> {
+    pub(crate) fn take_key_presses(&mut self) -> Vec<KeyPress> {
         #[cfg(windows)]
         return std::mem::take(&mut *self.pressed.borrow_mut());
         #[cfg(not(windows))]
@@ -873,7 +863,7 @@ impl WryEngine {
     }
 
     /// The address of `path` of extension `id`, where its files are served.
-    pub fn extension_url(&self, id: &ExtensionId, path: &str) -> Option<String> {
+    pub(crate) fn extension_url(&self, id: &ExtensionId, path: &str) -> Option<String> {
         self.server.as_ref().map(|s| s.origins().url(id, path))
     }
 }
@@ -1210,11 +1200,9 @@ impl WebEngine for WryEngine {
             let frames = crate::webview2_frames::Frames::default();
             if let Err(e) =
                 crate::webview2_frames::attach(&view, frames.clone(), move |url, body| {
-                    on_frame_message(EngineEvent::PageMessage {
-                        from: PageSource::Tab(tab),
-                        url: Some(url),
-                        body,
-                    });
+                    if let Some(event) = page_event(PageSource::Tab(tab), Some(url), body) {
+                        on_frame_message(event);
+                    }
                 })
             {
                 log::warn!("frames of tab {tab}: {e}");
@@ -1754,6 +1742,59 @@ impl WebEngine for WryEngine {
             }
             Err(e) => log::warn!("panel: {e}"),
         }
+    }
+}
+
+impl application::ports::DesktopEngine for WryEngine {
+    fn pump(&mut self) {
+        WryEngine::pump(self);
+    }
+    fn panel_size(&self) -> Option<(u32, u32)> {
+        WryEngine::panel_size(self)
+    }
+    fn set_shortcuts(&mut self, keys: Vec<KeyPress>) {
+        WryEngine::set_shortcuts(self, keys);
+    }
+    fn take_key_presses(&mut self) -> Vec<KeyPress> {
+        WryEngine::take_key_presses(self)
+    }
+    fn focus_window(&self) {
+        WryEngine::focus_window(self);
+    }
+    fn take_page_focused(&mut self) -> bool {
+        WryEngine::take_page_focused(self)
+    }
+    fn site_security(&self, tab: TabId) -> Option<crate::certificates::Certificates> {
+        WryEngine::site_security(self, tab)
+    }
+    fn blocked_count(&self, tab: TabId) -> Option<u32> {
+        WryEngine::blocked_count(self, tab)
+    }
+    fn take_stopped_backgrounds(&mut self) -> Vec<ExtensionId> {
+        WryEngine::take_stopped_backgrounds(self)
+    }
+    fn has_background(&self, id: &ExtensionId) -> bool {
+        WryEngine::has_background(self, id)
+    }
+    fn extension_url(&self, id: &ExtensionId, path: &str) -> Option<String> {
+        WryEngine::extension_url(self, id, path)
+    }
+}
+
+/// The event of a page script's message from `from`: what the browser's
+/// own scripts report, read; the others as they came (for the hub). `None`
+/// for a report with nothing to act on. `url`: the document that sent it,
+/// as the web view tells (empty: it does not).
+fn page_event(from: PageSource, url: Option<String>, body: String) -> Option<EngineEvent> {
+    use crate::page_scripts::reports::{Read, read};
+    match read(&body) {
+        Read::Report(report) => Some(EngineEvent::PageReport { from, report }),
+        Read::Dropped => None,
+        Read::Other => Some(EngineEvent::PageMessage {
+            from,
+            url: url.filter(|u| !u.is_empty()),
+            body,
+        }),
     }
 }
 

@@ -1,12 +1,14 @@
 //! Ports: what the use cases need from the outside world.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use domain::{
-    Bookmarks, BrowsingHistory, Credentials, DeviceId, DeviceRecord, Extension, ExtensionId,
-    Extensions, ProfileId, SeenCookies, SessionSnapshot, Settings, SiteCookie, TabId, Timestamp,
-    UserScript, UserScriptId, UserScripts, WebAddress,
+    AppManifest, Bookmarks, BrowsingHistory, Credentials, DeviceId, DeviceRecord, Extension,
+    ExtensionId, Extensions, IconCandidate, PageAppInfo, ProfileId, SeenCookies, SessionSnapshot,
+    Settings, SiteCookie, TabId, Timestamp, UserScript, UserScriptId, UserScripts, Visit,
+    WebAddress, WebApp, WebAppId,
 };
 
 /// Where pages are drawn, in physical pixels relative to the window's client
@@ -179,6 +181,11 @@ pub enum EngineEvent {
         opener: Option<TabId>,
         address: WebAddress,
     },
+    /// What one of the browser's own page scripts reported, read.
+    PageReport {
+        from: PageSource,
+        report: PageReport,
+    },
     /// A message of the scripts the browser runs in pages (extension
     /// storage, messages...), for the presentation to answer.
     PageMessage {
@@ -333,6 +340,32 @@ pub trait SyncStore: Send + Sync {
     fn leave(&self, device: &DeviceId) -> Result<(), SyncError>;
 }
 
+/// This device in a sync group, as the user sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncGroup {
+    /// What another device types to join (a secret: it reads the group's
+    /// data).
+    pub code: String,
+    /// The same, for a QR code.
+    pub qr_text: String,
+    pub device: DeviceId,
+    pub device_name: String,
+}
+
+/// The sync group this device belongs to: kept across runs, its key
+/// secret.
+pub trait SyncGroups: Send + Sync {
+    /// The group joined here, if any.
+    fn current(&self) -> Option<SyncGroup>;
+    /// Joins the group of `code` (a new one, with a fresh key, without),
+    /// as a new device of it; kept.
+    fn join(&self, code: Option<&str>) -> Result<SyncGroup, SyncError>;
+    /// Forgets the group here.
+    fn forget(&self) -> Result<(), SyncError>;
+    /// Where the devices of the group joined leave their records.
+    fn store(&self) -> Option<Arc<dyn SyncStore>>;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionError(pub String);
 
@@ -374,6 +407,10 @@ pub trait ExtensionPackages: Send + Sync {
     /// Deletes the files of extensions that are not in `keep` (left over by
     /// a removal that could not finish).
     fn prune(&self, keep: &Extensions);
+    /// The icon of extension `id`'s toolbar button (PNG), if it has one.
+    fn action_icon(&self, _id: &ExtensionId) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// User scripts' files: downloads a `.user.js` (and what it `@require`s),
@@ -393,4 +430,284 @@ pub trait ProfileStore: Send {
     fn delete(&self, id: &ProfileId) -> Result<(), RepositoryError>;
     /// Whether a window runs the profile.
     fn is_open(&self, id: &ProfileId) -> bool;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebAppError(pub String);
+
+impl fmt::Display for WebAppError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for WebAppError {}
+
+impl From<RepositoryError> for WebAppError {
+    fn from(e: RepositoryError) -> Self {
+        Self(e.to_string())
+    }
+}
+
+/// The icons of installed applications.
+pub trait WebAppIcons: Send + Sync {
+    /// Keeps the first of `icons` that loads as application `id`'s icon,
+    /// else `fallback` (an image's bytes). `false` when there is none to
+    /// keep; an error when `fallback` was given but could not be read.
+    /// Blocking: it downloads.
+    fn store(
+        &self,
+        id: &WebAppId,
+        icons: &[IconCandidate],
+        fallback: Option<&[u8]>,
+    ) -> Result<bool, WebAppError>;
+    fn remove(&self, id: &WebAppId);
+    /// The icon kept (PNG, [`domain::APP_ICON_SIDE`] square).
+    fn png(&self, id: &WebAppId) -> Option<Vec<u8>>;
+}
+
+/// The system's launchers of installed applications (menus, Start menu).
+pub trait AppLaunchers: Send + Sync {
+    /// Makes (again) the launcher of `app`.
+    fn create(&self, app: &WebApp) -> Result<(), WebAppError>;
+    fn remove(&self, app: &WebApp);
+}
+
+/// Reads a site's web app manifest when its page could not. Blocking.
+pub trait AppManifests: Send + Sync {
+    fn fetch(&self, url: &str) -> Option<AppManifest>;
+}
+
+/// How a browser keeps its profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowserFamily {
+    /// Chrome, Edge, Brave, Vivaldi…
+    Chromium,
+    Firefox,
+}
+
+/// A browser found on this computer, whose bookmarks and history can be
+/// imported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportSource {
+    pub name: String,
+    pub family: BrowserFamily,
+    /// Its (default) profile folder.
+    pub profile: PathBuf,
+}
+
+/// A bookmark found elsewhere, with its folder (names separated by `/`,
+/// empty at the top).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedBookmark {
+    pub address: WebAddress,
+    pub title: String,
+    pub folder: String,
+}
+
+/// A sign-in from an exported passwords file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedLogin {
+    pub address: WebAddress,
+    pub username: String,
+    pub password: String,
+}
+
+/// What could not be read, as the user is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportError(pub String);
+
+impl fmt::Display for ImportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ImportError {}
+
+/// What other browsers and their exported files hold. Reads files: quick
+/// enough for the UI thread (as before), but not free.
+pub trait BrowserImports: Send + Sync {
+    /// The browsers installed here with a profile.
+    fn sources(&self) -> Vec<ImportSource>;
+    fn bookmarks(&self, source: &ImportSource) -> Result<Vec<ImportedBookmark>, ImportError>;
+    /// Each page once, at its last visit, the most recent first, at most
+    /// `limit`.
+    fn history(&self, source: &ImportSource, limit: usize) -> Result<Vec<Visit>, ImportError>;
+    /// Bookmarks exported as an HTML file (every browser can).
+    fn bookmarks_file(&self, file: &Path) -> Result<Vec<ImportedBookmark>, ImportError>;
+    /// Passwords exported as a CSV file.
+    fn passwords_file(&self, file: &Path) -> Result<Vec<ImportedLogin>, ImportError>;
+}
+
+/// What the browser's own page scripts report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PageReport {
+    /// What the page offers to be installed as an application.
+    AppInfo(Box<PageAppInfo>),
+    /// A sign-in was sent (the password may be empty: a user name typed on
+    /// a first step).
+    SignIn { username: String, password: String },
+    /// A browser shortcut typed in the page (WebKit leaves them to it).
+    Shortcut(PageShortcut),
+    /// Where a video is: a tab put to sleep starts it again there.
+    MediaPosition { address: WebAddress, seconds: u32 },
+    /// The page got the keyboard (WebKit, where the web view doesn't say).
+    Focused,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageShortcut {
+    /// Ctrl/Cmd+F.
+    Find,
+    /// Ctrl/Cmd+P.
+    Print,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowError(pub String);
+
+impl fmt::Display for WindowError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for WindowError {}
+
+/// Opens the browser's other windows (on the desktop, each its own
+/// process).
+pub trait Windows: Send + Sync {
+    /// A window of `profile`.
+    fn profile(&self, profile: &ProfileId) -> Result<(), WindowError>;
+    /// A private window on `profile`.
+    fn private(&self, profile: &ProfileId) -> Result<(), WindowError>;
+    /// A window of `profile` holding the page `address` alone (a tab
+    /// detached), at `geometry` (x, y, width, height).
+    fn tab(
+        &self,
+        profile: &ProfileId,
+        address: &WebAddress,
+        geometry: [f32; 4],
+    ) -> Result<(), WindowError>;
+    /// A window of application `app`, on `address` (one of its pages) or
+    /// its start.
+    fn app(
+        &self,
+        profile: &ProfileId,
+        app: &WebAppId,
+        address: Option<&WebAddress>,
+    ) -> Result<(), WindowError>;
+    /// `address` in the browser's window of `profile` (handed to it when one
+    /// runs).
+    fn in_browser(&self, profile: &ProfileId, address: &WebAddress) -> Result<(), WindowError>;
+}
+
+/// The data of protected videos (DRM licenses), which a corrupt store
+/// keeps from playing.
+pub trait ProtectedMedia: Send + Sync {
+    /// Has it reset at the next start (the web engine holds it now).
+    fn reset_at_next_start(&self) -> Result<(), String>;
+}
+
+/// A key pressed with its modifiers; `key` is named like egui names it
+/// (`T`, `Tab`, `Left`, `F5`...).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct KeyPress {
+    pub key: String,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// What the site of a page showed of its connection (the engine tells).
+/// One certificate of a site's chain (the site's own first).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CertificateInfo {
+    /// Common name of the subject, or the whole name.
+    pub subject: String,
+    /// Organization and common name of the issuer.
+    pub issuer: String,
+    /// The DNS names it covers (subject alternative names).
+    pub names: Vec<String>,
+    /// `YYYY-MM-DD HH:MM UTC`.
+    pub valid_from: String,
+    pub valid_until: String,
+    pub expired: bool,
+    pub serial: String,
+    /// SHA-256 of the DER bytes, `AB:CD:...`.
+    pub sha256: String,
+}
+
+/// How a page's connection is secured.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteSecurity {
+    /// Protocol, key exchange and cipher (`TLS 1.3, X25519, AES_128_GCM`).
+    pub connection: String,
+    /// The site's certificate first, then its issuers'.
+    pub chain: Vec<CertificateInfo>,
+}
+
+/// A site's security, or why it isn't known.
+pub type Certificates = Result<SiteSecurity, String>;
+
+/// What a desktop window needs of its web engine besides [`WebEngine`]:
+/// running its event loop, the keys it takes from the pages, what it shows
+/// of a site and of the extensions' pages.
+pub trait DesktopEngine: WebEngine {
+    /// Runs what the engine has waiting (GTK's events on Linux).
+    fn pump(&mut self);
+    /// The natural size of the extension popup shown, once known.
+    fn panel_size(&self) -> Option<(u32, u32)>;
+    /// The keys the engine takes from the pages for the browser.
+    fn set_shortcuts(&mut self, keys: Vec<KeyPress>);
+    /// The keys of [`Self::set_shortcuts`] pressed in a page since last
+    /// asked.
+    fn take_key_presses(&mut self) -> Vec<KeyPress>;
+    /// Gives the keyboard back to the window.
+    fn focus_window(&self);
+    /// Whether a page got the keyboard since last asked.
+    fn take_page_focused(&mut self) -> bool;
+    /// What the site of `tab` showed of its connection, where the engine
+    /// tells.
+    fn site_security(&self, tab: TabId) -> Option<Certificates>;
+    /// What the ad blocker stopped on `tab`'s page, where the engine counts.
+    fn blocked_count(&self, tab: TabId) -> Option<u32>;
+    /// The extensions whose background page stopped since last asked.
+    fn take_stopped_backgrounds(&mut self) -> Vec<ExtensionId>;
+    /// Whether extension `id`'s background page runs (to inspect it).
+    fn has_background(&self, id: &ExtensionId) -> bool;
+    /// The address of `path` in extension `id`, where extensions are
+    /// served.
+    fn extension_url(&self, id: &ExtensionId, path: &str) -> Option<String>;
+}
+
+/// Whether this browser is the system's default one, and making it so.
+pub trait DefaultBrowserSetting: Send + Sync {
+    /// Whether this system lets the browser become the default one.
+    fn supported(&self) -> bool;
+    /// Whether it is (`None`: unknown). Blocking (it may run a program).
+    fn is_default(&self) -> Option<bool>;
+    /// Makes it the default browser, or opens where the user does it.
+    fn make_default(&self) -> Result<(), String>;
+}
+
+/// The built-in ad blocker the engine's requests go through: its filters
+/// (made from lists downloaded once a day, cached) and where it applies.
+pub trait AdBlocker: Send + Sync {
+    /// Whether it applies as these settings say.
+    fn follows(&self, enabled: bool, allowlist: &[String]) -> bool;
+    /// Applies when `enabled`, except on the hosts of `allowlist`.
+    fn set_policy(&self, enabled: bool, allowlist: &[String]);
+    /// Whether it has filters.
+    fn has_filters(&self) -> bool;
+    /// When the lists of the filters in use were downloaded.
+    fn filters_updated(&self) -> Option<std::time::SystemTime>;
+    /// Takes the cached filters, if any; `write`: may rebuild the cache
+    /// (not a private window). Whether it did.
+    fn load_cached(&self, write: bool) -> bool;
+    /// Whether the lists should be downloaded again.
+    fn lists_due(&self) -> bool;
+    /// Downloads the lists and takes their filters. Blocking.
+    fn refresh_lists(&self) -> Result<(), String>;
 }

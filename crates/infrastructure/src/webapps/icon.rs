@@ -5,7 +5,7 @@
 use std::io::Cursor;
 use std::path::Path;
 
-use domain::WebAddress;
+use domain::{APP_ICON_SIDE, IconCandidate};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageFormat, RgbaImage};
 
@@ -13,74 +13,10 @@ use crate::extensions::Download;
 use crate::files;
 
 /// The side of the icon kept.
-pub const SIDE: u32 = 256;
-
-/// An icon a site offers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Candidate {
-    pub url: WebAddress,
-    /// Its biggest declared side (`sizes`), 0 when not said (`any`, none).
-    pub size: u32,
-    /// Made to be cut to a shape (`purpose: maskable` only): its edges are
-    /// padding.
-    pub maskable: bool,
-    /// SVG, which is not drawn here.
-    pub svg: bool,
-}
-
-impl Candidate {
-    pub fn new(url: WebAddress, sizes: &str, mime: &str, purpose: &str) -> Self {
-        let size = sizes
-            .split_whitespace()
-            .filter_map(|s| {
-                let (w, h) = s
-                    .to_ascii_lowercase()
-                    .split_once('x')
-                    .map(|(w, h)| (w.to_owned(), h.to_owned()))?;
-                Some(w.parse::<u32>().ok()?.max(h.parse::<u32>().ok()?))
-            })
-            .max()
-            .unwrap_or(0);
-        let purposes: Vec<&str> = purpose.split_whitespace().collect();
-        let maskable = !purposes.is_empty() && !purposes.contains(&"any");
-        let svg = mime.contains("svg") || url.path().to_ascii_lowercase().ends_with(".svg");
-        Self {
-            url,
-            size,
-            maskable,
-            svg,
-        }
-    }
-
-    /// `/favicon.ico` of the site of `address`: the last resort.
-    pub fn favicon_of(address: &WebAddress) -> Option<Self> {
-        let url = WebAddress::parse(&format!("{}/favicon.ico", address.origin()?)).ok()?;
-        Some(Self::new(url, "", "", ""))
-    }
-
-    /// How good it is: drawn here, not cut, big enough, near [`SIDE`].
-    fn rank(&self) -> (bool, bool, bool, u32) {
-        let size = if self.size == 0 { 64 } else { self.size };
-        (
-            !self.svg,
-            !self.maskable,
-            size >= 128,
-            u32::MAX - size.abs_diff(SIDE),
-        )
-    }
-}
-
-/// `icons` best first, each address once.
-pub fn best_first(mut icons: Vec<Candidate>) -> Vec<Candidate> {
-    let mut seen = std::collections::HashSet::new();
-    icons.retain(|i| seen.insert(i.url.as_str().to_owned()));
-    // Stable: among equals, the manifest's order.
-    icons.sort_by_key(|i| std::cmp::Reverse(i.rank()));
-    icons
-}
+pub const SIDE: u32 = APP_ICON_SIDE;
 
 /// The first of `icons` that downloads and decodes, made [`SIDE`] square.
-pub fn fetch_first(icons: &[Candidate], download: &Download) -> Option<RgbaImage> {
+pub fn fetch_first(icons: &[IconCandidate], download: &Download) -> Option<RgbaImage> {
     icons.iter().filter(|i| !i.svg).find_map(|i| {
         let bytes = download(i.url.as_str())
             .map_err(|e| log::info!("icon {}: {e}", i.url))

@@ -28,6 +28,21 @@ pub fn make_default() -> Result<(), String> {
     imp::make_default()
 }
 
+/// This system's default browser setting.
+pub struct SystemDefaultBrowser;
+
+impl application::ports::DefaultBrowserSetting for SystemDefaultBrowser {
+    fn supported(&self) -> bool {
+        supported()
+    }
+    fn is_default(&self) -> Option<bool> {
+        is_default()
+    }
+    fn make_default(&self) -> Result<(), String> {
+        make_default()
+    }
+}
+
 /// Keeps the registration pointing at this program (moved, updated), where
 /// it registered before. Cheap: call at startup.
 pub fn refresh_registration() {

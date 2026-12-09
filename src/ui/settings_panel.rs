@@ -19,7 +19,7 @@ pub struct SettingsPanel {
     /// What the last clearing did, to tell.
     pub cleared: Option<String>,
     /// The browsers found here to import from (looked for once).
-    sources: Option<Vec<infrastructure::browser_import::Source>>,
+    sources: Option<Vec<application::ports::ImportSource>>,
 }
 
 /// What "Clear browsing data" removes.
@@ -54,6 +54,8 @@ pub struct SettingsView<'a> {
     pub reset_drm: bool,
     /// Where downloads go when no folder is chosen.
     pub default_download_dir: Option<&'a std::path::Path>,
+    /// Other browsers, to import from.
+    pub imports: &'a dyn application::ports::BrowserImports,
 }
 
 impl SettingsPanel {
@@ -333,13 +335,11 @@ impl SettingsPanel {
             i18n::settings::import_bookmarks(),
             Some(i18n::settings::import_bookmarks_hint()),
             |ui| {
-                let sources = self
-                    .sources
-                    .get_or_insert_with(infrastructure::browser_import::sources);
+                let sources = self.sources.get_or_insert_with(|| view.imports.sources());
                 ui.horizontal_wrapped(|ui| {
                     for source in sources.iter() {
                         if ui
-                            .button(i18n::settings::import_from(source.name))
+                            .button(i18n::settings::import_from(&source.name))
                             .clicked()
                         {
                             commands.push(Command::Import(ImportFrom::Browser(source.clone())));

@@ -81,7 +81,7 @@ use domain::{BrowsingHistory, SeenCookies, SessionSnapshot, Settings};
 
 pub use clock::SystemClock;
 pub use credentials_store::{CredentialsRepository, SeenCookiesRepository};
-pub use device_file::DeviceFile;
+pub use device_file::{DeviceFile, FlagFile};
 #[cfg(feature = "desktop")]
 pub use drm_reset::DrmReset;
 pub use json_store::JsonRepository;

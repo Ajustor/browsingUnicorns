@@ -8,7 +8,7 @@
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 
-use application::ports::{ProfileStore, Repository, RepositoryError};
+use application::ports::{ProfileStore, Repository, RepositoryError, WindowError, Windows};
 use domain::{Profile, ProfileId, Profiles};
 use serde::{Deserialize, Serialize};
 
@@ -345,6 +345,52 @@ impl Repository<Profiles> for ProfileList {
         };
         let text = serde_json::to_string_pretty(&file).map_err(|e| files::error(&self.path, e))?;
         files::write(&self.path, &text)
+    }
+}
+
+/// The windows of this browser, each started as a process of its
+/// executable (one handed over to the profile's window when it runs).
+pub struct ProcessWindows {
+    pub dirs: ProfileDirs,
+}
+
+fn window_error(e: std::io::Error) -> WindowError {
+    WindowError(e.to_string())
+}
+
+impl Windows for ProcessWindows {
+    fn profile(&self, profile: &ProfileId) -> Result<(), WindowError> {
+        open_window(profile).map_err(window_error)
+    }
+
+    fn private(&self, profile: &ProfileId) -> Result<(), WindowError> {
+        open_private_window(profile).map_err(window_error)
+    }
+
+    fn tab(
+        &self,
+        profile: &ProfileId,
+        address: &domain::WebAddress,
+        geometry: [f32; 4],
+    ) -> Result<(), WindowError> {
+        open_tab_window(profile, address.as_str(), geometry).map_err(window_error)
+    }
+
+    fn app(
+        &self,
+        profile: &ProfileId,
+        app: &domain::WebAppId,
+        address: Option<&domain::WebAddress>,
+    ) -> Result<(), WindowError> {
+        open_app_window(profile, app, address.map(domain::WebAddress::as_str)).map_err(window_error)
+    }
+
+    fn in_browser(
+        &self,
+        profile: &ProfileId,
+        address: &domain::WebAddress,
+    ) -> Result<(), WindowError> {
+        open_in_browser(&self.dirs, profile, address.as_str()).map_err(window_error)
     }
 }
 

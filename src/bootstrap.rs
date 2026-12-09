@@ -4,29 +4,29 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use anyhow::Context as _;
+use application::extensions::UpdateCheck;
 use application::ports::{Repository, WebEngine as _};
 use application::{Browser, ExtensionManager, ProfileManager, Target, UserScriptManager};
 use domain::{Extensions, ProfileId, Profiles, Settings, UserScripts, WebApp, WebAppId};
-use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerPolicy};
+use infrastructure::blocker::{BlockerHandle, BlockerLists, BlockerPolicy, BlockerService};
 use infrastructure::extension_hub::Hub;
 use infrastructure::extensions::{ExtensionFolder, UpdateClock};
 use infrastructure::page_scripts::Bridge;
 use infrastructure::profiles::{ProfileDirs, ProfileLock};
 use infrastructure::script_storage::{ScriptStorage, new_token};
 use infrastructure::user_scripts::{UserScriptFolder, UserScriptRepository};
-use infrastructure::webapps::WebAppFiles;
 use infrastructure::{
     DrmReset, EngineFiles, JsonRepository, MemoryRepository, NoPackages, ParentWindow,
     PrivateDataDir, TomlSettingsRepository, WryEngine,
 };
 use updater::{UpdateMemory, Updater};
 
-use infrastructure::sync::SyncConfigFile;
+use infrastructure::sync::{SyncConfigFile, SyncGroupsFile};
 
 use crate::Args;
 use crate::ui::{
     AddOns, BlockerRunner, BrowserApp, DefaultBrowser, ExitSlot, ExtensionBar, ExtensionsRunner,
-    ProfilesRunner, SyncRunner, Updates, UserScriptsRunner, WebAppsUi,
+    ProfilesRunner, Services, SyncRunner, Updates, UserScriptsRunner, WebAppsUi,
 };
 
 /// What a window runs: a private one leaves the profile alone.
@@ -103,13 +103,33 @@ pub fn web_app(args: &Args) -> Option<(WebApp, Option<Vec<u8>>)> {
         log::warn!("--app {id:?}: not an application id, the browser opens");
         return None;
     };
-    let dir = ProfileDirs::default_location()?.dir(&profile_of(args));
-    let Some(app) = WebAppFiles::new(&dir).load().get(&id).cloned() else {
+    let profile = profile_of(args);
+    let apps = web_app_manager(&ProfileDirs::default_location()?.dir(&profile), &profile);
+    let Some(app) = apps.load().get(&id).cloned() else {
         log::warn!("application {id} is not installed: the browser opens");
         return None;
     };
-    let icon = infrastructure::webapps::icon_png(&dir, &id);
+    let icon = apps.icon_png(&id);
     Some((app, icon))
+}
+
+/// The applications installed on `profile` (in `dir`); their launchers
+/// start this executable.
+fn web_app_manager(dir: &std::path::Path, profile: &ProfileId) -> application::WebAppManager {
+    infrastructure::webapps::desktop_manager(
+        dir,
+        infrastructure::extensions::ureq_download(),
+        infrastructure::webapps::Launch {
+            exe: infrastructure::profiles::self_exe().unwrap_or_default(),
+            profile: profile.clone(),
+        },
+    )
+}
+
+/// Where this computer's interface language is kept: `device.toml`.
+pub fn language_store() -> crate::ui::LanguageStore {
+    infrastructure::DeviceFile::default_location()
+        .map(|f| Box::new(f) as Box<dyn Repository<domain::LanguageChoice>>)
 }
 
 pub fn build(
@@ -221,18 +241,23 @@ pub fn build(
     // Handed to the engine before the first tab: it installs them with it.
     // None in a private window: an empty list in memory, and no package
     // folder (loading prunes it).
+    let packages: Arc<dyn application::ports::ExtensionPackages> = if setup.extensions {
+        Arc::new(ExtensionFolder::new(
+            profile_dir.join("extensions"),
+            infrastructure::extensions::ureq_download(),
+        ))
+    } else {
+        Arc::new(NoPackages)
+    };
     let extensions = if setup.extensions {
         ExtensionManager::load(
             Box::new(JsonRepository::new(profile_dir.join("extensions.json"))),
-            Arc::new(ExtensionFolder::new(
-                profile_dir.join("extensions"),
-                infrastructure::extensions::ureq_download(),
-            )),
+            packages.clone(),
         )
     } else {
         ExtensionManager::load(
             Box::new(MemoryRepository::<Extensions>::default()),
-            Arc::new(NoPackages),
+            packages.clone(),
         )
     }
     .context("could not read the extensions")?;
@@ -296,20 +321,28 @@ pub fn build(
     let ctx = cc.egui_ctx.clone();
     // Off in a private window: its folder has no sync configuration.
     let sync_dir = if setup.sync { &profile_dir } else { &files_dir };
-    let sync = SyncRunner::new(SyncConfigFile::new(sync_dir.join("sync.json")), move || {
-        ctx.request_repaint()
-    });
+    let groups = SyncGroupsFile::over_http(
+        SyncConfigFile::new(sync_dir.join("sync.json")),
+        infrastructure::sync::default_device_name(),
+        crate::ui::sync_relay_url(),
+    );
+    let sync = SyncRunner::new(Arc::new(groups), move || ctx.request_repaint());
     let ctx = cc.egui_ctx.clone();
     // Kept up to date from their stores (not from a private window).
-    let update_clock = setup
-        .extensions
-        .then(|| UpdateClock::new(profile_dir.join("extensions").join(".last-update-check")));
+    let update_clock = setup.extensions.then(|| {
+        UpdateCheck::new(
+            Box::new(UpdateClock::new(
+                profile_dir.join("extensions").join(".last-update-check"),
+            )),
+            Box::new(infrastructure::SystemClock),
+        )
+    });
     let extensions = ExtensionsRunner::new(extensions, update_clock, move || ctx.request_repaint());
     let ctx = cc.egui_ctx.clone();
     let user_scripts = UserScriptsRunner::new(user_scripts, move || ctx.request_repaint());
     let ctx = cc.egui_ctx.clone();
-    let blocker = BlockerRunner::start(
-        blocker,
+    let blocker_service = BlockerService::new(
+        blocker.clone(),
         infrastructure::blocker_dir().map(|dir| {
             let lists = BlockerLists::new(dir, infrastructure::extensions::ureq_download());
             // WebKit blocks the requests with its own content rules: the
@@ -320,21 +353,36 @@ pub fn build(
                 lists
             }
         }),
+    );
+    let blocker_runner = BlockerRunner::start(
+        Arc::new(blocker_service),
         setup.blocker_refresh,
         move || ctx.request_repaint(),
     );
     // The profile's window takes the links later launches hand over.
     let default_browser = if holds_profile {
         let ctx = cc.egui_ctx.clone();
-        DefaultBrowser::for_profile_window(&profile_dir, move || ctx.request_repaint())
+        infrastructure::default_browser::refresh_registration();
+        let wake = ctx.clone();
+        DefaultBrowser::for_profile_window(
+            Arc::new(infrastructure::default_browser::SystemDefaultBrowser),
+            // Written once the user said "Don't ask again".
+            Box::new(infrastructure::FlagFile(
+                profile_dir.join("default-browser-never-ask"),
+            )),
+            infrastructure::profiles::open_requests(&profile_dir, move || wake.request_repaint()),
+            move || ctx.request_repaint(),
+        )
     } else {
         DefaultBrowser::inert()
     };
+    let windows: Arc<dyn application::ports::Windows> =
+        Arc::new(infrastructure::profiles::ProcessWindows { dirs: dirs.clone() });
     let webapps = WebAppsUi::new(
         app,
         current.clone(),
-        profile_dir.clone(),
-        Some(dirs.clone()),
+        web_app_manager(&profile_dir, &current),
+        windows.clone(),
         !args.private,
     );
     // The browser moved (an AppImage downloaded again elsewhere): the
@@ -351,7 +399,7 @@ pub fn build(
     let ctx = cc.egui_ctx.clone();
     hub.set_native_waker(move || ctx.request_repaint());
     hub.set_fetcher(infrastructure::extension_fetch::ureq_fetcher());
-    hub.set_blocker(blocker.handle.clone());
+    hub.set_blocker(blocker);
     Ok(BrowserApp::new(
         browser,
         receiver,
@@ -359,19 +407,31 @@ pub fn build(
         sync,
         AddOns {
             extensions,
-            bar: ExtensionBar::new(files_dir.join("extensions")),
+            bar: ExtensionBar::new(packages),
             user_scripts,
             hub,
-            blocker,
+            blocker: blocker_runner,
         },
-        ProfilesRunner::new(profiles, lock),
+        ProfilesRunner::new(
+            profiles,
+            lock.map(|l| Box::new(l) as crate::ui::Guard),
+            windows.clone(),
+        ),
         exit_slot,
-        private_data,
+        private_data.map(|d| Box::new(d) as crate::ui::Guard),
         default_browser,
-        drm,
+        drm.map(|d| Box::new(d) as Box<dyn application::ports::ProtectedMedia>),
         // The sites' icons, for the tabs asleep; none kept for a private one.
         (!args.private).then(|| profile_dir.join("favicons")),
         webapps,
+        Services {
+            imports: Arc::new(infrastructure::browser_import::LocalBrowsers),
+            windows,
+            builtin_extensions: infrastructure::builtin_extensions(),
+            downloads_dir: infrastructure::downloads_dir(),
+            desktop_dark: Box::new(infrastructure::system_theme::dark),
+            language: language_store(),
+        },
     ))
 }
 

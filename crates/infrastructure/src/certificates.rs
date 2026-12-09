@@ -5,35 +5,7 @@
 use sha2::{Digest, Sha256};
 use x509_parser::prelude::{FromDer, GeneralName, X509Certificate, X509Name};
 
-/// One certificate of a site's chain (the site's own first).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CertificateInfo {
-    /// Common name of the subject, or the whole name.
-    pub subject: String,
-    /// Organization and common name of the issuer.
-    pub issuer: String,
-    /// The DNS names it covers (subject alternative names).
-    pub names: Vec<String>,
-    /// `YYYY-MM-DD HH:MM UTC`.
-    pub valid_from: String,
-    pub valid_until: String,
-    pub expired: bool,
-    pub serial: String,
-    /// SHA-256 of the DER bytes, `AB:CD:...`.
-    pub sha256: String,
-}
-
-/// How a page's connection is secured.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SiteSecurity {
-    /// Protocol, key exchange and cipher (`TLS 1.3, X25519, AES_128_GCM`).
-    pub connection: String,
-    /// The site's certificate first, then its issuers'.
-    pub chain: Vec<CertificateInfo>,
-}
-
-/// A site's security, or why it isn't known.
-pub type Certificates = Result<SiteSecurity, String>;
+pub use application::ports::{CertificateInfo, Certificates, SiteSecurity};
 
 fn common_name(name: &X509Name) -> Option<String> {
     name.iter_common_name()
