@@ -149,6 +149,8 @@ pub enum Command {
     SetBlocker(bool),
     /// The web inspector of the active tab.
     OpenDevTools,
+    /// Puts the window in full screen with the page alone (F11), or back.
+    ToggleFullScreen,
     /// The web inspector of an extension's background page.
     InspectExtension(ExtensionId),
     /// The answer to the bar offering to save a sign-in.

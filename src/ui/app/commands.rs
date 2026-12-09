@@ -351,6 +351,7 @@ impl BrowserApp {
                 self.browser.engine().focus_window();
                 self.omnibox.request_focus();
             }
+            Command::ToggleFullScreen => self.user_fullscreen = !self.user_fullscreen,
             Command::OpenDevTools => {
                 if let Some(tab) = self.browser.session().active_id() {
                     self.browser

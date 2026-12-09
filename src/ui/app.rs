@@ -42,6 +42,8 @@ pub struct BrowserApp {
     browser: Browser<Engine>,
     /// The tab whose page shows an element in full screen (a video).
     page_fullscreen: Option<TabId>,
+    /// The user put the window in full screen (F11).
+    user_fullscreen: bool,
     /// The tabs' page icons.
     favicons: super::favicons::Favicons,
     bookmarks_bar: super::bookmarks_bar::BookmarksBar,
@@ -186,6 +188,7 @@ impl BrowserApp {
             tab_search: TabSearch::default(),
             naming_group: None,
             page_fullscreen: None,
+            user_fullscreen: false,
             favicons: super::favicons::Favicons::new(favicons_dir),
             window_fullscreen: None,
             bookmarks_bar: Default::default(),
@@ -629,11 +632,12 @@ impl eframe::App for BrowserApp {
             commands.extend(super::shortcuts::from_page(&press));
         }
 
-        // A video in full screen: the page alone, over the whole screen.
-        let fullscreen = self.page_fullscreen.is_some()
-            && self.page_fullscreen == self.browser.session().active_id();
-        // The window follows: full screen with the page, back after (only
-        // when the page asks: the user's own full screen stays).
+        // A video in full screen, or F11: the page alone, over the whole
+        // screen.
+        let fullscreen = self.user_fullscreen
+            || (self.page_fullscreen.is_some()
+                && self.page_fullscreen == self.browser.session().active_id());
+        // The window follows: full screen with the page, back after.
         if fullscreen != self.window_fullscreen.is_some() {
             let maximized = match self.window_fullscreen {
                 Some(maximized) => maximized,
@@ -722,6 +726,10 @@ impl eframe::App for BrowserApp {
                 None => Some(command),
             };
             if let Some(command) = command {
+                // The window changes at the next frame.
+                if matches!(command, Command::ToggleFullScreen) {
+                    ctx.request_repaint();
+                }
                 self.run(command);
             }
         }

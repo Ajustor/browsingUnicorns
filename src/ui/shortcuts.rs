@@ -50,6 +50,7 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (Modifiers::COMMAND, Key::D, Command::ToggleBookmark),
     (Modifiers::COMMAND, Key::F, Command::OpenFind),
     (Modifiers::COMMAND, Key::P, Command::Print),
+    (Modifiers::NONE, Key::F11, Command::ToggleFullScreen),
     (Modifiers::NONE, Key::F12, Command::OpenDevTools),
     (
         Modifiers::COMMAND.plus(Modifiers::SHIFT),
