@@ -318,7 +318,7 @@ fn rich(ui: &egui::Ui, text: &str) -> LayoutJob {
                 ..TextFormat::simple(body.clone(), color)
             },
             Style::Code => TextFormat {
-                background: ui.visuals().code_bg_color,
+                background: ui.visuals().code.bg_color,
                 ..TextFormat::simple(FontId::monospace(12.5), color)
             },
         };

@@ -4,7 +4,7 @@
 
 use application::ports::DesktopEngine as _;
 use application::ports::WebEngine as _;
-use egui::TopBottomPanel;
+use egui::Panel;
 
 use super::BrowserApp;
 use crate::ui::command::Command;
@@ -20,7 +20,7 @@ use crate::ui::{
 
 impl BrowserApp {
     /// Shows the ad blocker's bar while the active page stays the same.
-    fn shield_bar(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
+    fn shield_bar(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let Some(shield) = &self.shield else {
             return;
         };
@@ -36,7 +36,7 @@ impl BrowserApp {
             blocked: active.and_then(|t| self.browser.engine().blocked_count(t.id())),
             updated: self.blocker.filters_updated(),
         };
-        if !shield.show(ctx, &view, commands) {
+        if !shield.show(ui, &view, commands) {
             self.shield = None;
         }
     }
@@ -52,7 +52,7 @@ impl BrowserApp {
     }
 
     /// Shows the padlock's bar while the active page stays the same.
-    fn site_info_bar(&mut self, ctx: &egui::Context) {
+    fn site_info_bar(&mut self, ui: &mut egui::Ui) {
         let Some(info) = &mut self.site_info else {
             return;
         };
@@ -64,17 +64,17 @@ impl BrowserApp {
         if info.address.is_secure() {
             info.certificates = active.and_then(|t| self.browser.engine().site_security(t.id()));
         }
-        if !info.show(ctx) {
+        if !info.show(ui) {
             self.site_info = None;
         }
     }
 
-    fn notice_bar(&mut self, ctx: &egui::Context) {
+    fn notice_bar(&mut self, ui: &mut egui::Ui) {
         let Some(notice) = &self.notice else {
             return;
         };
         let mut dismissed = false;
-        TopBottomPanel::bottom("notice").show(ctx, |ui| {
+        Panel::bottom("notice").show(ui, |ui| {
             ui.horizontal(|ui| {
                 if notice.error {
                     ui.colored_label(ui.visuals().error_fg_color, &notice.text);
@@ -91,43 +91,44 @@ impl BrowserApp {
 
     /// The bars about the page: saving a sign-in, a permission asked, find,
     /// the downloads, the notice.
-    fn page_bars(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
+    fn page_bars(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         // Asked in the tab where it was typed only.
         let active = self.browser.session().active().map(|t| t.id());
         let pending = self
             .browser
             .pending_credential()
             .filter(|p| Some(p.tab) == active);
-        passwords::banner(ctx, pending, commands);
+        passwords::banner(ui, pending, commands);
         // Requests of closed tabs went with their view.
         let open = self.browser.session();
         self.permission_asks.retain(|a| open.tab(a.tab).is_some());
         let ask = self.permission_asks.iter().find(|a| Some(a.tab) == active);
-        permissions::bar(ctx, ask, commands);
-        self.find_bar.show(ctx, commands);
+        permissions::bar(ui, ask, commands);
+        self.find_bar.show(ui, commands);
         let can_cancel = self.browser.engine().can_cancel_downloads();
-        for action in self.downloads.show(ctx, can_cancel, commands) {
+        for action in self.downloads.show(ui, can_cancel, commands) {
             match action {
                 downloads::Action::Cancel(file) => {
                     self.browser.engine_mut().cancel_download(&file);
                 }
             }
         }
-        self.notice_bar(ctx);
+        self.notice_bar(ui);
     }
 
     /// An application's window: its title bar, the page's bars.
-    pub(super) fn show_app_chrome(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
+    pub(super) fn show_app_chrome(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         let Some(app) = self.webapps.app.clone() else {
             return;
         };
-        let icon = self.webapps.icon(ctx, &app.id);
-        webapps::app_bar(ctx, &app, icon, self.browser.session().active(), commands);
-        self.page_bars(ctx, commands);
+        let icon = self.webapps.icon(ui.ctx(), &app.id);
+        webapps::app_bar(ui, &app, icon, self.browser.session().active(), commands);
+        self.page_bars(ui, commands);
     }
 
     /// The tab strip, the toolbar, the bars and the side panel.
-    pub(super) fn show_chrome(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
+    pub(super) fn show_chrome(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
+        let ctx = &ui.ctx().clone();
         let chrome = theme::chrome_of(self.is_private());
         // A group gone (closed, ungrouped) is no longer named.
         if let Some(group) = self.naming_group
@@ -153,7 +154,7 @@ impl BrowserApp {
         // The tabs at the top: their strip is the title bar. On the left,
         // the toolbar is (see below).
         let strip = (!side).then(|| {
-            TopBottomPanel::top("tabs")
+            Panel::top("tabs")
                 .frame(egui::Frame::NONE.inner_margin(egui::Margin {
                     left: 8,
                     right: 8,
@@ -161,7 +162,7 @@ impl BrowserApp {
                     bottom: 0,
                 }))
                 .show_separator_line(false)
-                .show(ctx, |ui| {
+                .show(ui, |ui| {
                     theme::gradient(ui.painter(), tab_strip::area(ui), &chrome);
                     self.favicons.update(ui.ctx(), self.browser.session());
                     tab_strip::show(
@@ -208,10 +209,10 @@ impl BrowserApp {
         } else {
             theme::chrome_frame(&chrome)
         };
-        let toolbar = TopBottomPanel::top("toolbar")
+        let toolbar = Panel::top("toolbar")
             .frame(toolbar_frame)
             .show_separator_line(false)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 theme::chrome_style(ui, &chrome);
                 if side {
                     // The title bar: its empty space moves the window, the
@@ -258,7 +259,7 @@ impl BrowserApp {
             let found = self.browser.suggest(&query, omnibox::SUGGESTIONS);
             self.omnibox.set_suggestions(query, found);
         }
-        self.omnibox.show_suggestions(ctx, &chrome, commands);
+        self.omnibox.show_suggestions(ui, &chrome, commands);
         self.tab_search.show(
             ctx,
             strip.map_or(toolbar.bottom(), |s| s.bottom()) + 6.0,
@@ -267,13 +268,13 @@ impl BrowserApp {
             &chrome,
             commands,
         );
-        self.site_info_bar(ctx);
-        self.shield_bar(ctx, commands);
+        self.site_info_bar(ui);
+        self.shield_bar(ui, commands);
         if !self.browser.bookmarks().is_empty() {
-            TopBottomPanel::top("bookmarks")
+            Panel::top("bookmarks")
                 .frame(theme::chrome_frame(&chrome).inner_margin(egui::Margin::symmetric(10, 3)))
                 .show_separator_line(false)
-                .show(ctx, |ui| {
+                .show(ui, |ui| {
                     theme::chrome_style(ui, &chrome);
                     self.bookmarks_bar
                         .show(ui, self.browser.bookmarks(), commands);
@@ -288,7 +289,7 @@ impl BrowserApp {
         if side {
             self.favicons.update(ctx, self.browser.session());
             side_tabs::show(
-                ctx,
+                ui,
                 side_tabs::SideTabs {
                     session: self.browser.session(),
                     favicons: &self.favicons,
@@ -302,8 +303,8 @@ impl BrowserApp {
                 commands,
             );
         }
-        self.default_browser.banner(ctx, commands);
-        self.page_bars(ctx, commands);
+        self.default_browser.banner(ui, commands);
+        self.page_bars(ui, commands);
         if self.library.open == Some(LibraryView::Profiles) && !self.is_private() {
             self.profiles.refresh(ctx);
         }
@@ -317,7 +318,7 @@ impl BrowserApp {
             return;
         }
         self.library.show(
-            ctx,
+            ui,
             LibraryData {
                 history: self.browser.history(),
                 bookmarks: self.browser.bookmarks(),

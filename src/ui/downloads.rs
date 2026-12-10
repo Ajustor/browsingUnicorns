@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use application::ports::{DownloadProgress, EngineEvent};
 use domain::WebAddress;
-use egui::{CornerRadius, Frame, Margin, RichText, Sense, Stroke, TopBottomPanel};
+use egui::{CornerRadius, Frame, Margin, RichText, Sense, Stroke};
 use egui_phosphor::regular as icon;
 
 use application::Target;
@@ -142,7 +142,7 @@ impl Downloads {
     /// The bar, when shown.
     pub fn show(
         &mut self,
-        ctx: &egui::Context,
+        ui: &mut egui::Ui,
         can_cancel: bool,
         commands: &mut Vec<Command>,
     ) -> Vec<Action> {
@@ -151,14 +151,14 @@ impl Downloads {
             return actions;
         }
         if self.running() > 0 {
-            ctx.request_repaint_after(Duration::from_millis(250));
+            ui.ctx().request_repaint_after(Duration::from_millis(250));
         }
         let mut close = false;
         let mut clear = false;
-        let frame = Frame::side_top_panel(&ctx.style()).inner_margin(Margin::symmetric(10, 8));
-        TopBottomPanel::bottom("downloads")
+        let frame = Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(10, 8));
+        egui::Panel::bottom("downloads")
             .frame(frame)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.set_min_height(self.row_height);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -341,7 +341,7 @@ fn card(
     // Done: the rest of the card opens the file. Sensed for hover only: a
     // click sense laid over the buttons, after them, would take their
     // clicks (egui gives a click to the last widget under the pointer).
-    let card = ui.interact(rect, ui.id().with(&item.file), Sense::hover());
+    let card = ui.interact(rect, ui.scope_id().with(&item.file), Sense::hover());
     let hovered = card.hovered() || ui.rect_contains_pointer(rect);
     let fill = if hovered && done {
         visuals.widgets.hovered.weak_bg_fill
@@ -550,9 +550,12 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| {
-                actions.extend(d.show(ctx, true, &mut Vec::new()));
-            });
+            // No renderer takes the textures: dropped, or egui would panic.
+            ctx.run_ui(input, |root| {
+                actions.extend(d.show(root, true, &mut Vec::new()));
+            })
+            .textures_delta
+            .clear();
         }
         actions
     }

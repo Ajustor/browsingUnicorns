@@ -1,7 +1,7 @@
 use application::Target;
 use domain::Suggestion;
 use egui::text::{CCursor, CCursorRange, LayoutJob};
-use egui::{Id, Key, Modifiers, TextEdit, TextFormat, TopBottomPanel};
+use egui::{Id, Key, Modifiers, Panel, TextEdit, TextFormat};
 use egui_phosphor::regular as icon;
 
 use super::command::Command;
@@ -36,7 +36,7 @@ impl Omnibox {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, current: Option<&str>, commands: &mut Vec<Command>) {
-        let id = Id::new(Self::ID);
+        let id = Id::unique(Self::ID);
         self.editing = ui.memory(|m| m.has_focus(id));
         if !self.editing {
             self.text.clear();
@@ -58,8 +58,7 @@ impl Omnibox {
                 .id(id)
                 .hint_text(i18n::omnibox::placeholder())
                 .desired_width(f32::INFINITY)
-                .margin(egui::Margin::symmetric(12, 6))
-                .frame(true),
+                .margin(egui::Margin::symmetric(12, 6)),
         );
         if response.changed() {
             self.typed.clone_from(&self.text);
@@ -98,7 +97,7 @@ impl Omnibox {
     /// view: nothing can be drawn over it).
     pub fn show_suggestions(
         &mut self,
-        ctx: &egui::Context,
+        ui: &mut egui::Ui,
         chrome: &Palette,
         commands: &mut Vec<Command>,
     ) {
@@ -108,7 +107,7 @@ impl Omnibox {
         }
         let mut picked = None;
         let mut hovered = false;
-        TopBottomPanel::top("suggestions")
+        Panel::top("suggestions")
             .frame(
                 super::theme::chrome_frame(chrome).inner_margin(egui::Margin {
                     left: 10,
@@ -118,11 +117,11 @@ impl Omnibox {
                 }),
             )
             .show_separator_line(false)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 super::theme::chrome_style(ui, chrome);
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
                     for (i, s) in self.suggestions.iter().enumerate() {
-                        let row = ui.add(egui::SelectableLabel::new(
+                        let row = ui.add(egui::Button::selectable(
                             self.selected == Some(i),
                             row_text(s),
                         ));
@@ -247,18 +246,21 @@ mod tests {
             time: Some(ctx.input(|i| i.time) + 1.0),
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        // No renderer takes the textures: dropped, or egui would panic.
+        ctx.run_ui(input, |root| {
+            egui::CentralPanel::default().show(root, |ui| {
                 bar.show(ui, Some(ADDRESS), &mut Vec::new());
             });
-        });
+        })
+        .textures_delta
+        .clear();
     }
 
     fn selection(ctx: &egui::Context) -> Option<(usize, usize)> {
-        let range = TextEdit::load_state(ctx, Id::new(Omnibox::ID))?
+        let range = TextEdit::load_state(ctx, Id::unique(Omnibox::ID))?
             .cursor
             .char_range()?;
-        let (a, b) = (range.primary.index, range.secondary.index);
+        let (a, b) = (range.primary.index.0, range.secondary.index.0);
         Some((a.min(b), a.max(b)))
     }
 

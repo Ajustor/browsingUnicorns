@@ -108,7 +108,7 @@ impl Updates {
         }
         let state = self.updater.state.clone();
         let current = self.updater.current_version();
-        let panel = ctx.style().visuals.panel_fill;
+        let panel = ctx.global_style().visuals.panel_fill;
         let frame = egui::Frame::NONE
             .fill(panel)
             .corner_radius(CornerRadius::same(16))
@@ -119,7 +119,7 @@ impl Updates {
                 color: Color32::from_black_alpha(120),
             });
         let mut close = false;
-        let response = egui::Modal::new(egui::Id::new("update window"))
+        let response = egui::Modal::new(egui::Id::unique("update window"))
             .frame(frame)
             .backdrop_color(Color32::from_black_alpha(150))
             .show(ctx, |ui| {

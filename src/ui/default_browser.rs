@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use application::ports::{DefaultBrowserSetting, Repository};
-use egui::TopBottomPanel;
+use egui::Panel;
 use egui_phosphor::regular as icon;
 
 use super::command::Command;
@@ -172,11 +172,11 @@ impl DefaultBrowser {
     }
 
     /// The bar offering it, at the window's bottom.
-    pub fn banner(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
+    pub fn banner(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         self.poll();
         // Back from elsewhere (the system's settings): the status may have
         // changed there.
-        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        let focused = ui.input(|i| i.viewport().focused.unwrap_or(true));
         if focused && !self.focused {
             self.checked = None;
         }
@@ -184,7 +184,7 @@ impl DefaultBrowser {
         if !self.prompt {
             return;
         }
-        TopBottomPanel::bottom("default_browser").show(ctx, |ui| {
+        Panel::bottom("default_browser").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(format!(
                     "{} {}",

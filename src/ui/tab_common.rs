@@ -63,7 +63,7 @@ pub(super) fn tab_menu(
                 commands: &mut Vec<Command>| {
         if ui.button(format!("{glyph}  {text}")).clicked() {
             commands.push(command);
-            ui.close_menu();
+            ui.close();
         }
     };
     if tab.is_pinned() {
@@ -121,7 +121,7 @@ pub(super) fn tab_menu(
                     );
                     if ui.button(job).clicked() {
                         commands.push(Command::AddToGroup(tab.id(), group.id()));
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
             },
@@ -214,7 +214,7 @@ pub(super) fn group_menu(ui: &mut egui::Ui, group: &TabGroup, commands: &mut Vec
         commands.push(Command::RenameGroup(group.id(), name));
     }
     if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-        ui.close_menu();
+        ui.close();
     }
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -247,14 +247,14 @@ pub(super) fn group_menu(ui: &mut egui::Ui, group: &TabGroup, commands: &mut Vec
         .clicked()
     {
         commands.push(Command::Ungroup(group.id()));
-        ui.close_menu();
+        ui.close();
     }
     if ui
         .button(format!("{}  {}", icon::X, i18n::tabs::close_group()))
         .clicked()
     {
         commands.push(Command::CloseGroup(group.id()));
-        ui.close_menu();
+        ui.close();
     }
 }
 
@@ -377,7 +377,7 @@ pub(super) fn drag_tab(
         }
         return;
     }
-    if detaches(ctx.screen_rect(), rects[from], pointer, axis) {
+    if detaches(ctx.content_rect(), rects[from], pointer, axis) {
         if rects.len() < 2 {
             return;
         }
@@ -428,7 +428,7 @@ fn detaches(window: egui::Rect, tab: egui::Rect, pointer: egui::Pos2, axis: Axis
 pub(super) fn new_window_at(ctx: &egui::Context, pointer: egui::Pos2) -> [f32; 4] {
     let window = ctx
         .input(|i| i.viewport().inner_rect)
-        .unwrap_or(ctx.screen_rect());
+        .unwrap_or(ctx.content_rect());
     let at = window.min + pointer.to_vec2() - egui::vec2(90.0, 18.0);
     [at.x, at.y, window.width(), window.height()]
 }
@@ -486,7 +486,7 @@ pub fn truncate(title: &str, max: usize) -> String {
 /// Whether the active tab changed since the last frame (it is then scrolled
 /// into view, once: the user may scroll away from it).
 pub(super) fn newly_active(ui: &egui::Ui, session: &Session) -> bool {
-    let shown = ui.id().with("active tab");
+    let shown = ui.scope_id().with("active tab");
     ui.data_mut(|d| {
         let changed = d.get_temp::<Option<domain::TabId>>(shown) != Some(session.active_id());
         d.insert_temp(shown, session.active_id());
@@ -506,7 +506,7 @@ pub(super) fn name_field(
     naming: &mut Option<GroupId>,
     commands: &mut Vec<Command>,
 ) -> egui::Rect {
-    let buffer = ui.id().with(("naming", group.id()));
+    let buffer = ui.scope_id().with(("naming", group.id()));
     let started = ui.data(|d| d.get_temp::<String>(buffer));
     let mut name = started.clone().unwrap_or_else(|| group.name.clone());
     let named = egui::Frame::NONE
@@ -526,7 +526,8 @@ pub(super) fn name_field(
             ui.add(
                 egui::TextEdit::singleline(&mut name)
                     .desired_width(width)
-                    .frame(false)
+                    // No frame, the text in egui's usual margin.
+                    .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)))
                     .hint_text(
                         RichText::new(i18n::tabs::group_name()).color(ink.gamma_multiply(0.6)),
                     ),

@@ -140,7 +140,7 @@ mod tests {
         let ctx = egui::Context::default();
         install(&ctx);
         let spacing = egui::style::Spacing::default();
-        let style = ctx.style();
+        let style = ctx.global_style();
         assert_eq!(style.spacing.item_spacing, spacing.item_spacing);
         assert_eq!(style.spacing.interact_size, spacing.interact_size);
         assert_eq!(style.spacing.scroll.bar_width, 12.0);

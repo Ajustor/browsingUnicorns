@@ -3,7 +3,7 @@
 
 use application::{CredentialAnswer, PendingCredential};
 use domain::Credentials;
-use egui::{Button, RichText, TopBottomPanel};
+use egui::{Button, Panel, RichText};
 use egui_phosphor::regular as icon;
 
 use super::command::Command;
@@ -14,11 +14,7 @@ pub fn site(origin: &str) -> &str {
 }
 
 /// The bar under the toolbar while a sign-in waits for an answer.
-pub fn banner(
-    ctx: &egui::Context,
-    pending: Option<&PendingCredential>,
-    commands: &mut Vec<Command>,
-) {
+pub fn banner(ui: &mut egui::Ui, pending: Option<&PendingCredential>, commands: &mut Vec<Command>) {
     let Some(p) = pending else {
         return;
     };
@@ -30,7 +26,7 @@ pub fn banner(
     } else {
         i18n::passwords::save_offer_for(&p.username, site)
     };
-    TopBottomPanel::top("password_offer").show(ctx, |ui| {
+    Panel::top("password_offer").show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(format!("{} {question}", icon::KEY))
                 .on_hover_text(i18n::passwords::synced_tip());

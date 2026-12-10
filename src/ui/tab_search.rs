@@ -96,12 +96,12 @@ impl TabSearch {
             }
         }
 
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
         let width = WIDTH.min(screen.width() - 32.0);
         let at = egui::pos2(screen.center().x - width / 2.0, top);
         let mut picked = None;
         let mut closed = None;
-        let area = egui::Area::new(egui::Id::new("tab search"))
+        let area = egui::Area::new(egui::Id::unique("tab search"))
             .order(egui::Order::Foreground)
             .fixed_pos(at)
             .show(ctx, |ui| {
@@ -426,7 +426,7 @@ mod tests {
             .iter()
             .map(|s| {
                 (
-                    &job.text[s.byte_range.clone()],
+                    &job.text[s.byte_range.start.into()..s.byte_range.end.into()],
                     s.format.color == crate::ui::theme::chrome().cyan,
                 )
             })

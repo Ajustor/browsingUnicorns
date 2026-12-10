@@ -285,9 +285,8 @@ impl BrowserApp {
                 }
                 // A click on the page closes an open list (shown over the
                 // page, egui never sees that click).
-                m.close_popup();
             });
-            close_context_menu(ctx);
+            egui::Popup::close_all(ctx);
         }
         if ctx.input(|i| i.pointer.any_pressed()) {
             self.browser.engine().focus_window();
@@ -316,7 +315,7 @@ impl BrowserApp {
             (DEFAULT_POPUP.x * ppp) as u32,
             (DEFAULT_POPUP.y * ppp) as u32,
         ));
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
         let right = (popup.anchor.right() * ppp).min(screen.right() * ppp);
         let area = Viewport {
             x: (right - width as f32).max(0.0).round() as i32,
@@ -582,18 +581,43 @@ fn follow_desktop_colors(ctx: &egui::Context, dark: &dyn Fn() -> Option<bool>) {
     }
 }
 
-/// Where egui keeps the open right-click menu (`egui::menu`'s
-/// `CONTEXT_MENU_ID_STR`, private to it).
-const CONTEXT_MENU_ID: &str = "__egui::context_menu";
+impl BrowserApp {
+    /// After a frame (or in its stead, the window hidden): the window
+    /// closed or its title changed, idle tabs put to sleep, the profile
+    /// saved, GTK's loop watched.
+    fn after_frame(&mut self, ctx: &egui::Context) {
+        if self.close_requested || self.browser.session().is_empty() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        self.sync_window_title(ctx);
+        self.sleep_idle_tabs(ctx);
+        if self.browser.has_unsaved_changes() {
+            match PERSIST_EVERY.checked_sub(self.last_persist.elapsed()) {
+                Some(wait) if !wait.is_zero() => ctx.request_repaint_after(wait),
+                _ => self.persist(),
+            }
+        }
 
-/// Closes the open right-click menu (a tab's): egui keeps it open until it
-/// sees a click elsewhere, and a click in the page is the web view's.
-fn close_context_menu(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.remove::<egui::menu::BarState>(egui::Id::new(CONTEXT_MENU_ID)));
+        // GTK's loop only advances when we pump it: a thread wakes the
+        // window when GTK has work; without it, a frame every 16 ms.
+        #[cfg(target_os = "linux")]
+        {
+            let woken = self
+                .gtk_wake
+                .get_or_init(|| super::gtk_wake::GtkWake::start(ctx.clone()))
+                .as_ref()
+                .is_some_and(super::gtk_wake::GtkWake::watch);
+            if !woken {
+                ctx.request_repaint_after(Duration::from_millis(16));
+            }
+        }
+    }
 }
 
 impl eframe::App for BrowserApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    /// What runs every frame, the window shown or not (minimized, covered:
+    /// then egui draws nothing, and only this runs).
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.browser.engine_mut().pump();
         follow_desktop_colors(ctx, self.services.desktop_dark.as_ref());
         self.drain_engine_events();
@@ -624,7 +648,14 @@ impl eframe::App for BrowserApp {
         if let Some(notice) = self.updates.poll() {
             self.notice = Some(notice);
         }
+        // No frame will be drawn: what follows one is done here.
+        if ctx.input(|i| i.viewport().visible() == Some(false)) {
+            self.after_frame(ctx);
+        }
+    }
 
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         self.sync_keyboard_focus(ctx);
         let mut commands = Vec::new();
         super::shortcuts::collect(ctx, &mut commands);
@@ -649,10 +680,10 @@ impl eframe::App for BrowserApp {
             }
         }
         if !fullscreen && self.webapps.app.is_some() {
-            self.show_app_chrome(ctx, &mut commands);
+            self.show_app_chrome(ui, &mut commands);
         } else if !fullscreen {
             self.front_popup_window();
-            self.show_chrome(ctx, &mut commands);
+            self.show_chrome(ui, &mut commands);
         }
         let chrome = super::theme::chrome_of(self.is_private());
         // Without the system's frame, a thin border around the page is
@@ -671,7 +702,7 @@ impl eframe::App for BrowserApp {
         });
         let page = CentralPanel::default()
             .frame(page_frame)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 // The active page's native view is laid over this area (two
                 // views, side by side, in a split view).
                 let rect = ui.max_rect();
@@ -739,32 +770,7 @@ impl eframe::App for BrowserApp {
         // show through.
         let holes = page_holes(floating_layers(ctx), page, ctx.pixels_per_point());
         self.browser.set_page_holes(&holes);
-
-        if self.close_requested || self.browser.session().is_empty() {
-            ctx.send_viewport_cmd(ViewportCommand::Close);
-        }
-        self.sync_window_title(ctx);
-        self.sleep_idle_tabs(ctx);
-        if self.browser.has_unsaved_changes() {
-            match PERSIST_EVERY.checked_sub(self.last_persist.elapsed()) {
-                Some(wait) if !wait.is_zero() => ctx.request_repaint_after(wait),
-                _ => self.persist(),
-            }
-        }
-
-        // GTK's loop only advances when we pump it: a thread wakes the
-        // window when GTK has work; without it, a frame every 16 ms.
-        #[cfg(target_os = "linux")]
-        {
-            let woken = self
-                .gtk_wake
-                .get_or_init(|| super::gtk_wake::GtkWake::start(ctx.clone()))
-                .as_ref()
-                .is_some_and(super::gtk_wake::GtkWake::watch);
-            if !woken {
-                ctx.request_repaint_after(Duration::from_millis(16));
-            }
-        }
+        self.after_frame(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -800,15 +806,18 @@ mod tests {
             ..Default::default()
         };
         let mut open = false;
-        let _ = ctx.run(input, |ctx| {
-            CentralPanel::default().show(ctx, |ui| {
+        // No renderer takes the textures: dropped, or egui would panic.
+        ctx.run_ui(input, |root| {
+            CentralPanel::default().show(root, |ui| {
                 let label = ui.add(egui::Label::new("tab").sense(egui::Sense::click()));
                 label.context_menu(|ui| {
                     let _ = ui.button("Close");
                 });
                 open = label.context_menu_opened();
             });
-        });
+        })
+        .textures_delta
+        .clear();
         open
     }
 
@@ -828,7 +837,7 @@ mod tests {
         frame(&ctx, vec![click(false)]);
         assert!(frame(&ctx, Vec::new()), "the menu opened");
         // The page took the click: egui saw none.
-        close_context_menu(&ctx);
+        egui::Popup::close_all(&ctx);
         assert!(!frame(&ctx, Vec::new()));
     }
 }

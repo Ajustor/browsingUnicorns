@@ -81,7 +81,10 @@ pub fn show(
             .auto_shrink([true, true])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             .max_width(room)
-            .drag_to_scroll(false)
+            .scroll_source(egui::scroll_area::ScrollSource {
+                drag: egui::scroll_area::DragScroll::Never,
+                ..Default::default()
+            })
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let mut rects = Vec::with_capacity(session.len());
@@ -519,7 +522,7 @@ fn group_label(
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let response = ui.interact(
         rect,
-        ui.id().with(("group label", group.id())),
+        ui.scope_id().with(("group label", group.id())),
         Sense::click(),
     );
     let corners = if galley.is_some() { 6 } else { 255 };
@@ -599,7 +602,7 @@ fn overflow_hints(ui: &egui::Ui, scroll: &egui::scroll_area::ScrollAreaOutput<eg
     const SHADE: f32 = 44.0;
     // As tall as the tabs (the scroll area's own rect is shorter).
     let rect = egui::Rect::from_x_y_ranges(scroll.inner_rect.x_range(), scroll.inner.y_range());
-    let offset = scroll.state.offset.x;
+    let offset = scroll.state.clamped_offset().x;
     let hidden_right = scroll.content_size.x - rect.width() - offset;
     let painter = ui.painter_at(rect);
     for (hidden, left) in [(offset > 1.0, true), (hidden_right > 1.0, false)] {

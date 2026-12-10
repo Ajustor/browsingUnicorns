@@ -2,7 +2,7 @@
 //! and scrolls to each match (`window.find`, in WebKit and Chromium alike).
 //! On Windows, a page with the keyboard keeps WebView2's own find bar.
 
-use egui::{RichText, TopBottomPanel};
+use egui::{Panel, RichText};
 use egui_phosphor::regular as icon;
 
 use super::command::Command;
@@ -24,12 +24,12 @@ impl FindBar {
 
     /// The bar, while open: typing finds from the top, Enter / Shift+Enter
     /// the next / previous match, Escape closes.
-    pub fn show(&mut self, ctx: &egui::Context, commands: &mut Vec<Command>) {
+    pub fn show(&mut self, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
         if !self.open {
             return;
         }
         let mut close = false;
-        TopBottomPanel::top("find_bar").show(ctx, |ui| {
+        Panel::top("find_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(icon::MAGNIFYING_GLASS).size(15.0));
                 let field = ui.add(

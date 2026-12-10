@@ -4,7 +4,7 @@
 
 use application::ports::{CertificateInfo, Certificates};
 use domain::WebAddress;
-use egui::{CollapsingHeader, RichText, TopBottomPanel};
+use egui::{CollapsingHeader, Panel, RichText};
 use egui_phosphor::regular as icon;
 
 /// The site whose information is shown.
@@ -16,9 +16,9 @@ pub struct SiteInfo {
 
 impl SiteInfo {
     /// Shows the bar; false once closed.
-    pub fn show(&self, ctx: &egui::Context) -> bool {
+    pub fn show(&self, ui: &mut egui::Ui) -> bool {
         let mut open = true;
-        TopBottomPanel::top("site_info").show(ctx, |ui| {
+        Panel::top("site_info").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let host = self.address.host().unwrap_or(self.address.as_str());
                 if self.address.is_secure() {

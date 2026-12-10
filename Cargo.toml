@@ -15,8 +15,8 @@ members = ["crates/domain", "crates/application", "crates/infrastructure", "crat
 
 [workspace.package]
 edition = "2024"
-# let-chains
-rust-version = "1.89"
+# unicorns-ui (egui 0.38)
+rust-version = "1.95"
 license = "MIT"
 
 [workspace.dependencies]
@@ -32,11 +32,14 @@ application.workspace = true
 infrastructure = { workspace = true, features = ["desktop"] }
 updater.workspace = true
 i18n.workspace = true
-eframe = { version = "0.31", features = ["default"] }
-egui = "0.31"
-egui-phosphor = "0.9"
+# glow, as before 0.38 (eframe's default is wgpu now: a larger binary).
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "web_screen_reader", "x11"] }
+# winit's default features, which eframe's default used to turn on.
+winit = "0.30"
+egui = "0.38"
+egui-phosphor = "0.15"
 # The look shared by the Unicorns apps: palette, style, fonts, window, widgets.
-unicorns-ui = { git = "https://github.com/Ajustor/unicorns-ui", tag = "v0.2.2" }
+unicorns-ui = { git = "https://github.com/Ajustor/unicorns-ui", tag = "v0.4.0" }
 # Sync pairing code as a QR code (drawn with egui).
 qrcode = { version = "0.14", default-features = false }
 anyhow = "1"

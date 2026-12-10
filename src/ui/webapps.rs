@@ -393,7 +393,7 @@ fn same_page(url: &str, address: &WebAddress) -> bool {
 /// The install window's frame around `body`; `body` returns whether it
 /// closes (Escape, a click beside it close it too).
 fn modal(ctx: &egui::Context, body: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
-    let panel = ctx.style().visuals.panel_fill;
+    let panel = ctx.global_style().visuals.panel_fill;
     let frame = egui::Frame::NONE
         .fill(panel)
         .corner_radius(16)
@@ -405,7 +405,7 @@ fn modal(ctx: &egui::Context, body: impl FnOnce(&mut egui::Ui) -> bool) -> bool 
             color: Color32::from_black_alpha(120),
         });
     let mut close = false;
-    let response = egui::Modal::new(egui::Id::new("install app"))
+    let response = egui::Modal::new(egui::Id::unique("install app"))
         .frame(frame)
         .backdrop_color(Color32::from_black_alpha(150))
         .show(ctx, |ui| {
@@ -519,7 +519,7 @@ pub const BAR_HEIGHT: f32 = 36.0;
 /// reload, the page's title (its host, out of the application), its menu
 /// and the window's buttons, in the application's color.
 pub fn app_bar(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     app: &WebApp,
     icon_texture: Option<egui::TextureId>,
     tab: Option<&Tab>,
@@ -531,11 +531,11 @@ pub fn app_bar(
     let ink = ink_on(fill);
     let address = tab.and_then(Tab::address);
     let outside = address.filter(|a| !app.in_scope(a));
-    egui::TopBottomPanel::top("app bar")
-        .exact_height(BAR_HEIGHT)
+    egui::Panel::top("app bar")
+        .exact_size(BAR_HEIGHT)
         .frame(egui::Frame::NONE.fill(fill))
         .show_separator_line(false)
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             let v = ui.visuals_mut();
             v.override_text_color = Some(ink);
             v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
@@ -638,58 +638,59 @@ fn menu(
 ) {
     let button =
         egui::Button::new(RichText::new(icon::DOTS_THREE_VERTICAL).size(16.0)).frame(false);
-    egui::menu::menu_custom_button(ui, button, |ui| {
-        // The menu has the panel's colors, not the bar's.
-        ui.visuals_mut().override_text_color = None;
-        ui.set_min_width(220.0);
-        let item = |ui: &mut egui::Ui, glyph: &str, text: &str, enabled: bool| {
-            ui.add_enabled(
-                enabled,
-                egui::Button::new(format!("{glyph}  {text}")).frame(false),
-            )
-            .clicked()
-        };
-        if let Some(address) = address {
+    egui::containers::menu::MenuButton::from_button(button)
+        .ui(ui, |ui| {
+            // The menu has the panel's colors, not the bar's.
+            ui.visuals_mut().override_text_color = None;
+            ui.set_min_width(220.0);
+            let item = |ui: &mut egui::Ui, glyph: &str, text: &str, enabled: bool| {
+                ui.add_enabled(
+                    enabled,
+                    egui::Button::new(format!("{glyph}  {text}")).frame(false),
+                )
+                .clicked()
+            };
+            if let Some(address) = address {
+                if item(
+                    ui,
+                    icon::ARROW_SQUARE_OUT,
+                    i18n::apps::open_in_browser(),
+                    true,
+                ) {
+                    commands.push(Command::OpenInBrowser(address.clone()));
+                    ui.close();
+                }
+                if item(ui, icon::COPY, i18n::apps::copy_address(), true) {
+                    ui.ctx().copy_text(address.as_str().to_owned());
+                    ui.close();
+                }
+            }
             if item(
                 ui,
-                icon::ARROW_SQUARE_OUT,
-                i18n::apps::open_in_browser(),
+                icon::MAGNIFYING_GLASS,
+                i18n::apps::find(),
+                address.is_some(),
+            ) {
+                commands.push(Command::OpenFind);
+                ui.close();
+            }
+            if item(ui, icon::PRINTER, i18n::apps::print(), address.is_some()) {
+                commands.push(Command::Print);
+                ui.close();
+            }
+            ui.separator();
+            if item(
+                ui,
+                icon::TRASH,
+                &i18n::apps::uninstall_this(&app.name),
                 true,
             ) {
-                commands.push(Command::OpenInBrowser(address.clone()));
-                ui.close_menu();
+                commands.push(Command::UninstallApp(app.id.clone()));
+                ui.close();
             }
-            if item(ui, icon::COPY, i18n::apps::copy_address(), true) {
-                ui.ctx().copy_text(address.as_str().to_owned());
-                ui.close_menu();
-            }
-        }
-        if item(
-            ui,
-            icon::MAGNIFYING_GLASS,
-            i18n::apps::find(),
-            address.is_some(),
-        ) {
-            commands.push(Command::OpenFind);
-            ui.close_menu();
-        }
-        if item(ui, icon::PRINTER, i18n::apps::print(), address.is_some()) {
-            commands.push(Command::Print);
-            ui.close_menu();
-        }
-        ui.separator();
-        if item(
-            ui,
-            icon::TRASH,
-            &i18n::apps::uninstall_this(&app.name),
-            true,
-        ) {
-            commands.push(Command::UninstallApp(app.id.clone()));
-            ui.close_menu();
-        }
-    })
-    .response
-    .on_hover_text(i18n::apps::menu());
+        })
+        .0
+        .on_hover_text(i18n::apps::menu());
 }
 
 #[cfg(test)]

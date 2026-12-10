@@ -5,7 +5,7 @@
 
 use application::ports::PermissionKind;
 use domain::TabId;
-use egui::TopBottomPanel;
+use egui::Panel;
 use egui_phosphor::regular as icon;
 
 use super::command::Command;
@@ -34,12 +34,12 @@ fn what(kind: PermissionKind) -> (&'static str, &'static str) {
 }
 
 /// The bar for `ask` (the shown tab's first request), if any.
-pub fn bar(ctx: &egui::Context, ask: Option<&Ask>, commands: &mut Vec<Command>) {
+pub fn bar(ui: &mut egui::Ui, ask: Option<&Ask>, commands: &mut Vec<Command>) {
     let Some(ask) = ask else {
         return;
     };
     let (glyph, what) = what(ask.kind);
-    TopBottomPanel::top("permission_ask").show(ctx, |ui| {
+    Panel::top("permission_ask").show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(format!(
                 "{glyph} {}",

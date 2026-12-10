@@ -4,7 +4,7 @@
 
 use application::Target;
 use domain::{Bookmarks, BrowsingHistory, Timestamp, WebAddress};
-use egui::{Button, Margin, RichText, ScrollArea, SidePanel, TextEdit};
+use egui::{Button, Margin, Panel, RichText, ScrollArea, TextEdit};
 use egui_phosphor::regular as icon;
 
 use updater::{UpdateState, Updater};
@@ -140,12 +140,7 @@ impl Library {
         };
     }
 
-    pub fn show(
-        &mut self,
-        ctx: &egui::Context,
-        data: LibraryData<'_>,
-        commands: &mut Vec<Command>,
-    ) {
+    pub fn show(&mut self, ui: &mut egui::Ui, data: LibraryData<'_>, commands: &mut Vec<Command>) {
         let Some(view) = self.open else {
             return;
         };
@@ -165,14 +160,12 @@ impl Library {
             apps,
             active,
         } = data;
-        SidePanel::right("library")
+        Panel::right("library")
             .resizable(true)
-            .default_width(340.0)
-            .min_width(260.0)
-            .frame(
-                egui::Frame::side_top_panel(&ctx.style()).inner_margin(Margin::symmetric(12, 10)),
-            )
-            .show(ctx, |ui| {
+            .default_size(340.0)
+            .min_size(260.0)
+            .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(12, 10)))
+            .show(ui, |ui| {
                 head(ui, view, unseen_notes, update_waiting, commands);
                 if private && view.needs_profile() {
                     empty_state(
@@ -207,7 +200,7 @@ impl Library {
                         scrolled(ui, |ui| self.whats_new.show(ui, current));
                     }
                     LibraryView::About => {
-                        let logo = self.logo(ctx).id();
+                        let logo = self.logo(ui.ctx()).id();
                         scrolled(ui, |ui| about(ui, logo, updater, default_browser, commands));
                     }
                 }

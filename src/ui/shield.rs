@@ -5,7 +5,7 @@
 use std::time::SystemTime;
 
 use domain::WebAddress;
-use egui::{RichText, TopBottomPanel};
+use egui::{Panel, RichText};
 use egui_phosphor::regular as icon;
 
 use super::command::Command;
@@ -30,19 +30,14 @@ pub struct ShieldView {
 
 impl Shield {
     /// Shows the bar; false once closed.
-    pub fn show(
-        &self,
-        ctx: &egui::Context,
-        view: &ShieldView,
-        commands: &mut Vec<Command>,
-    ) -> bool {
+    pub fn show(&self, ui: &mut egui::Ui, view: &ShieldView, commands: &mut Vec<Command>) -> bool {
         let mut open = true;
         let host = self
             .address
             .host()
             .unwrap_or(self.address.as_str())
             .to_owned();
-        TopBottomPanel::top("shield").show(ctx, |ui| {
+        Panel::top("shield").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let glyph = if view.enabled && view.on_site {
                     icon::SHIELD_CHECK

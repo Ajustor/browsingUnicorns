@@ -51,7 +51,7 @@ pub fn panes(
     let response = ui
         .interact(
             bar,
-            ui.id().with("split bar"),
+            ui.scope_id().with("split bar"),
             egui::Sense::click_and_drag(),
         )
         .on_hover_text(i18n::tabs::split_divider());

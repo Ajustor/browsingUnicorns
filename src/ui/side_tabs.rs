@@ -41,13 +41,13 @@ pub struct SideTabs<'a> {
 
 /// Shows the column; returns its area (the tab search opens beside it).
 pub fn show(
-    ctx: &egui::Context,
+    ui: &mut egui::Ui,
     tabs: SideTabs<'_>,
     naming: &mut Option<GroupId>,
     commands: &mut Vec<Command>,
 ) -> egui::Rect {
     let (min, _, max) = domain::SIDE_TABS_WIDTH;
-    let panel = egui::SidePanel::left(PANEL_ID)
+    let panel = egui::Panel::left(PANEL_ID)
         .frame(
             egui::Frame::NONE
                 .fill(tabs.chrome.gradient[0])
@@ -55,14 +55,16 @@ pub fn show(
         )
         .show_separator_line(false);
     let panel = if tabs.folded {
-        panel.resizable(false).exact_width(FOLDED_WIDTH)
+        panel.resizable(false).exact_size(FOLDED_WIDTH)
     } else {
         panel
             .resizable(true)
-            .default_width(tabs.width as f32)
-            .width_range(min as f32..=max as f32)
+            .default_size(tabs.width as f32)
+            .size_range(min as f32..=max as f32)
     };
-    let response = panel.show(ctx, |ui| {
+    // egui's id for the panel's edge (the panel's id, under the parent's).
+    let resize_id = ui.scope_id().with(PANEL_ID).with("__resize");
+    let response = panel.show(ui, |ui| {
         // As wide as the panel: egui keeps the drawn width as the panel's,
         // narrower content would shrink it (and the width saved) each run.
         ui.set_min_width(ui.available_width());
@@ -77,7 +79,7 @@ pub fn show(
     let rect = response.response.rect;
     // The edge dragged and let go: its width is remembered (only then: the
     // first frames lay the panel out before the window has its size).
-    let resize = ctx.read_response(egui::Id::new(PANEL_ID).with("__resize"));
+    let resize = ui.ctx().read_response(resize_id);
     if !tabs.folded && resize.is_some_and(|r| r.drag_stopped()) {
         let width = rect.width().round() as u32;
         if width != tabs.width {
@@ -473,4 +475,66 @@ fn group_header(
     }
     response.context_menu(|ui| tab_common::group_menu(ui, group, commands));
     rect
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One frame of the column, unfolded and 220 wide, shown in the
+    /// window's root as the app does; what it asked for.
+    fn frame(ctx: &egui::Context, events: Vec<egui::Event>) -> Vec<Command> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let (session, favicons, chrome) =
+            (Session::default(), Favicons::default(), theme::chrome());
+        let mut commands = Vec::new();
+        // No renderer takes the textures: dropped, or egui would panic.
+        ctx.run_ui(input, |root| {
+            let tabs = SideTabs {
+                session: &session,
+                favicons: &favicons,
+                chrome: &chrome,
+                private: false,
+                width: 220,
+                folded: false,
+                hidden: &[],
+            };
+            show(root, tabs, &mut None, &mut commands);
+        })
+        .textures_delta
+        .clear();
+        commands
+    }
+
+    #[test]
+    fn dragging_the_edge_remembers_the_width() {
+        let ctx = egui::Context::default();
+        frame(&ctx, Vec::new());
+        let edge = egui::pos2(220.0, 300.0);
+        let to = egui::pos2(280.0, 300.0);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&ctx, vec![egui::Event::PointerMoved(edge)]);
+        frame(&ctx, vec![button(edge, true)]);
+        frame(&ctx, vec![egui::Event::PointerMoved(to)]);
+        frame(&ctx, vec![egui::Event::PointerMoved(to)]);
+        let commands = frame(&ctx, vec![button(to, false)]);
+        assert!(
+            commands
+                .iter()
+                .any(|c| matches!(c, Command::SetSideTabsWidth(w) if (270..=290).contains(w))),
+            "{commands:?}"
+        );
+    }
 }
