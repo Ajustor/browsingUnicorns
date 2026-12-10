@@ -4,6 +4,20 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.40.0] - 2026-12-10
+
+### Modifié
+
+- Les fenêtres d'installation d'une appli et de mise à jour prennent
+  l'apparence des fenêtres d'unicorns-ui : boutons à droite, le principal
+  tout à droite. La fenêtre de mise à jour garde son bandeau violet.
+- Passage à egui 0.38 (la bibliothèque qui dessine l'interface).
+
+### Corrigé
+
+- Dans l'historique, les favoris et les profils, un clic sur le titre d'une
+  ligne l'ouvre : seul un clic à côté du texte le faisait.
+
 ## [0.39.1] - 2026-12-09
 
 ### Corrigé
