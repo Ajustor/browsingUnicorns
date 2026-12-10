@@ -39,7 +39,7 @@ winit = "0.30"
 egui = "0.38"
 egui-phosphor = "0.15"
 # The look shared by the Unicorns apps: palette, style, fonts, window, widgets.
-unicorns-ui = { git = "https://github.com/Ajustor/unicorns-ui", tag = "v0.5.1" }
+unicorns-ui = { git = "https://github.com/Ajustor/unicorns-ui", tag = "v0.6.0" }
 # Sync pairing code as a QR code (drawn with egui).
 qrcode = { version = "0.14", default-features = false }
 anyhow = "1"

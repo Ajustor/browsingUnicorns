@@ -120,7 +120,8 @@ impl Updates {
         let response = Dialog::new("update window", title)
             .icon(glyph)
             .subtitle(&versions)
-            .width(WINDOW_WIDTH)
+            .width(WINDOW_WIDTH - 2.0 * f32::from(dialog::MARGIN))
+            .banner()
             .show(ctx, |ui| body(ui, &state, commands));
         if response.inner {
             self.modal = false;
@@ -133,7 +134,7 @@ impl Updates {
     }
 }
 
-/// The update window's width (points).
+/// The update window's width, its banner's (points).
 const WINDOW_WIDTH: f32 = 460.0;
 
 /// The window's icon, title and the version it brings, for the update's
