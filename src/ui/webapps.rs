@@ -17,6 +17,7 @@ use super::command::Command;
 use super::panel_kit::{self, empty_state, icon_button, list_row, primary_button};
 use super::updates::Notice;
 use super::{tab_common, theme};
+use unicorns_ui::dialog;
 
 /// The browser's own icon: an application's when its site offers none.
 const FALLBACK_ICON: &[u8] = include_bytes!("../../assets/icon.png");
@@ -178,13 +179,12 @@ impl WebAppsUi {
                 }
                 Err(TryRecvError::Empty) => {
                     ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                    let cancel = modal(ctx, |ui| {
+                    let cancel = modal(ctx, None, |ui| {
                         ui.horizontal(|ui| {
                             ui.spinner();
                             ui.label(i18n::apps::reading_site());
                         });
-                        ui.add_space(12.0);
-                        ui.button(i18n::apps::cancel()).clicked()
+                        dialog::buttons(ui, |ui| ui.button(i18n::apps::cancel()).clicked())
                     });
                     ((!cancel).then_some(Dialog::Reading(receive)), None)
                 }
@@ -192,7 +192,8 @@ impl WebAppsUi {
             },
             Dialog::Ready { proposal, mut name } => {
                 let mut answer = None;
-                let closed = modal(ctx, |ui| {
+                let host = proposal.start.host().unwrap_or("").to_owned();
+                let closed = modal(ctx, Some(&host), |ui| {
                     answer = ready(ui, &proposal, &mut name);
                     answer == Some(false)
                 });
@@ -230,7 +231,7 @@ impl WebAppsUi {
                 ),
                 Err(TryRecvError::Empty) => {
                     ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                    modal(ctx, |ui| {
+                    modal(ctx, None, |ui| {
                         ui.horizontal(|ui| {
                             ui.spinner();
                             ui.label(format!("{}  {name}", i18n::apps::installing()));
@@ -390,51 +391,26 @@ fn same_page(url: &str, address: &WebAddress) -> bool {
     strip(url) == strip(address.as_str())
 }
 
-/// The install window's frame around `body`; `body` returns whether it
-/// closes (Escape, a click beside it close it too).
-fn modal(ctx: &egui::Context, body: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
-    let panel = ctx.global_style().visuals.panel_fill;
-    let frame = egui::Frame::NONE
-        .fill(panel)
-        .corner_radius(16)
-        .inner_margin(egui::Margin::same(20))
-        .shadow(egui::Shadow {
-            offset: [0, 8],
-            blur: 32,
-            spread: 0,
-            color: Color32::from_black_alpha(120),
-        });
-    let mut close = false;
-    let response = egui::Modal::new(egui::Id::unique("install app"))
-        .frame(frame)
-        .backdrop_color(Color32::from_black_alpha(150))
-        .show(ctx, |ui| {
-            ui.set_width(400.0);
-            ui.spacing_mut().button_padding = egui::vec2(14.0, 7.0);
-            close = body(ui);
-        });
-    close || response.should_close()
+/// The install window: the kit's dialog, its title and icon, the site
+/// under them once known, `body` below; `body` returns whether it closes
+/// (Escape, a click beside it close it too).
+fn modal(
+    ctx: &egui::Context,
+    site: Option<&str>,
+    body: impl FnOnce(&mut egui::Ui) -> bool,
+) -> bool {
+    let mut dialog =
+        dialog::Dialog::new("install app", i18n::apps::install_title()).icon(icon::APP_WINDOW);
+    if let Some(site) = site {
+        dialog = dialog.subtitle(site);
+    }
+    let response = dialog.show(ctx, body);
+    response.inner || response.dismissed
 }
 
 /// The name to give, Install or Cancel: `Some(true)` to install,
 /// `Some(false)` to cancel.
 fn ready(ui: &mut egui::Ui, proposal: &Proposal, name: &mut String) -> Option<bool> {
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(icon::APP_WINDOW)
-                .size(28.0)
-                .color(panel_kit::accent_text(ui)),
-        );
-        ui.vertical(|ui| {
-            ui.label(
-                RichText::new(i18n::apps::install_title())
-                    .size(18.0)
-                    .strong(),
-            );
-            ui.label(RichText::new(proposal.start.host().unwrap_or("")).weak());
-        });
-    });
-    ui.add_space(12.0);
     if proposal.from_manifest {
         ui.label(
             RichText::new(format!(
@@ -462,10 +438,9 @@ fn ready(ui: &mut egui::Ui, proposal: &Proposal, name: &mut String) -> Option<bo
             .small()
             .weak(),
     );
-    ui.add_space(14.0);
     let valid = !name.trim().is_empty();
     let mut answer = None;
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    dialog::buttons(ui, |ui| {
         if primary_button(ui, i18n::apps::install(), valid).clicked() {
             answer = Some(true);
         }

@@ -6,6 +6,7 @@ use egui_phosphor::regular as icon;
 use updater::{UpdateEvent, UpdateMemory, UpdateState, Updater};
 
 use super::command::Command;
+use unicorns_ui::dialog::{self, Dialog};
 
 /// The updater plus what it remembers across runs.
 pub struct Updates {
@@ -107,36 +108,23 @@ impl Updates {
             return;
         }
         let state = self.updater.state.clone();
-        let current = self.updater.current_version();
-        let panel = ctx.global_style().visuals.panel_fill;
-        let frame = egui::Frame::NONE
-            .fill(panel)
-            .corner_radius(CornerRadius::same(16))
-            .shadow(egui::Shadow {
-                offset: [0, 8],
-                blur: 32,
-                spread: 0,
-                color: Color32::from_black_alpha(120),
-            });
-        let mut close = false;
-        let response = egui::Modal::new(egui::Id::unique("update window"))
-            .frame(frame)
-            .backdrop_color(Color32::from_black_alpha(150))
-            .show(ctx, |ui| {
-                ui.set_width(WINDOW_WIDTH);
-                header(ui, &state, current);
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(20, 14))
-                    .show(ui, |ui| {
-                        // Buttons big enough for a window that asks.
-                        ui.spacing_mut().button_padding = egui::vec2(14.0, 7.0);
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        close = body(ui, &state, commands);
-                    });
-            });
-        if close {
+        let Some((glyph, title, version)) = heading(&state) else {
             self.modal = false;
-        } else if response.should_close() {
+            return;
+        };
+        let versions = format!(
+            "{}  {}  {version}",
+            self.updater.current_version(),
+            icon::ARROW_RIGHT
+        );
+        let response = Dialog::new("update window", title)
+            .icon(glyph)
+            .subtitle(&versions)
+            .width(WINDOW_WIDTH)
+            .show(ctx, |ui| body(ui, &state, commands));
+        if response.inner {
+            self.modal = false;
+        } else if response.dismissed {
             if !matches!(state, UpdateState::Downloading(_)) {
                 commands.push(Command::UpdateLater);
             }
@@ -148,75 +136,27 @@ impl Updates {
 /// The update window's width (points).
 const WINDOW_WIDTH: f32 = 460.0;
 
-/// The window's top: the browser's gradient, a big icon, the title and the
-/// versions.
-fn header(ui: &mut egui::Ui, state: &UpdateState, current: &str) {
-    let (glyph, title, version) = match state {
-        UpdateState::Available(i) => (icon::GIFT, i18n::updates::window_title(), &i.version),
+/// The window's icon, title and the version it brings, for the update's
+/// state; `None` without an update.
+fn heading(state: &UpdateState) -> Option<(&'static str, &'static str, String)> {
+    Some(match state {
+        UpdateState::Available(i) => (
+            icon::GIFT,
+            i18n::updates::window_title(),
+            i.version.to_string(),
+        ),
         UpdateState::Downloading(i) => (
             icon::DOWNLOAD_SIMPLE,
             i18n::updates::window_downloading(),
-            &i.version,
+            i.version.to_string(),
         ),
         UpdateState::Ready(i) => (
             icon::ROCKET_LAUNCH,
             i18n::updates::window_ready(),
-            &i.version,
+            i.version.to_string(),
         ),
-        _ => return,
-    };
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(WINDOW_WIDTH, 112.0), egui::Sense::hover());
-    // The accent, rounded at the top like the window, two glows of the
-    // gradient's other colours in it.
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(
-        rect,
-        CornerRadius {
-            nw: 16,
-            ne: 16,
-            sw: 0,
-            se: 0,
-        },
-        super::panel_kit::accent(ui),
-    );
-    let [deep, _, cyan] = super::theme::chrome().gradient;
-    painter.circle_filled(
-        egui::pos2(rect.right() - 70.0, rect.bottom() + 10.0),
-        62.0,
-        cyan.gamma_multiply(0.3),
-    );
-    painter.circle_filled(
-        egui::pos2(rect.left() + 150.0, rect.bottom() + 40.0),
-        70.0,
-        deep.gamma_multiply(0.3),
-    );
-    let white = Color32::WHITE;
-    painter.circle_filled(
-        egui::pos2(rect.left() + 56.0, rect.center().y),
-        30.0,
-        Color32::from_white_alpha(40),
-    );
-    painter.text(
-        egui::pos2(rect.left() + 56.0, rect.center().y),
-        egui::Align2::CENTER_CENTER,
-        glyph,
-        egui::FontId::proportional(30.0),
-        white,
-    );
-    painter.text(
-        egui::pos2(rect.left() + 100.0, rect.center().y - 12.0),
-        egui::Align2::LEFT_CENTER,
-        title,
-        egui::FontId::proportional(20.0),
-        white,
-    );
-    painter.text(
-        egui::pos2(rect.left() + 100.0, rect.center().y + 14.0),
-        egui::Align2::LEFT_CENTER,
-        format!("{current}  {}  {version}", icon::ARROW_RIGHT),
-        egui::FontId::proportional(14.0),
-        Color32::from_white_alpha(220),
-    );
+        _ => return None,
+    })
 }
 
 /// What the update brings and its buttons. Returns whether the window
@@ -235,9 +175,9 @@ fn body(ui: &mut egui::Ui, state: &UpdateState, commands: &mut Vec<Command>) -> 
                         let lines: Vec<&str> = info.notes.lines().collect();
                         super::whats_new::notes(ui, &super::whats_new::sections(&lines));
                     });
-                ui.add_space(12.0);
             }
-            ui.horizontal(|ui| {
+            // On the right, the main one rightmost; skipping, faded, last.
+            dialog::buttons(ui, |ui| {
                 if super::panel_kit::primary_button(
                     ui,
                     format!(
@@ -255,16 +195,13 @@ fn body(ui: &mut egui::Ui, state: &UpdateState, commands: &mut Vec<Command>) -> 
                     commands.push(Command::UpdateLater);
                     close = true;
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let skip = ui.add(
-                        Button::new(RichText::new(i18n::updates::skip_version()).weak())
-                            .frame(false),
-                    );
-                    if skip.clicked() {
-                        commands.push(Command::SkipUpdate);
-                        close = true;
-                    }
-                });
+                let skip = ui.add(
+                    Button::new(RichText::new(i18n::updates::skip_version()).weak()).frame(false),
+                );
+                if skip.clicked() {
+                    commands.push(Command::SkipUpdate);
+                    close = true;
+                }
             });
         }
         UpdateState::Downloading(info) => {
@@ -291,8 +228,7 @@ fn body(ui: &mut egui::Ui, state: &UpdateState, commands: &mut Vec<Command>) -> 
                 );
                 ui.label(i18n::updates::ready(&info.version));
             });
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
+            dialog::buttons(ui, |ui| {
                 if super::panel_kit::primary_button(
                     ui,
                     format!("{} {}", icon::ARROW_CLOCKWISE, i18n::updates::restart_now()),
