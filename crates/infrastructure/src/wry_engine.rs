@@ -590,9 +590,12 @@ impl WryEngine {
         // by laying the page out at `max-content` for a moment. Once the
         // page is loaded and two such widths agree, only its height at that
         // width: reading it changes nothing (doing the width trick all the
-        // time made pages relayout, and blink).
+        // time made pages relayout, and blink). Its scrolling width too: a
+        // page that sizes itself once its app has started (Bitwarden gives
+        // its body a width then) overflows the width settled on its loading
+        // spinner, and the popup widens to it.
         const MEASURE: &str = "(() => { const d = document.documentElement; if (!d) return '';            const old = d.style.width; d.style.width = 'max-content';            const w = Math.ceil(d.getBoundingClientRect().width); d.style.width = old;            const h = Math.ceil(Math.max(d.scrollHeight, document.body ? document.body.scrollHeight : 0));            const r = window.devicePixelRatio || 1;            const ready = document.readyState === 'complete' ? 1 : 0;            return [Math.min(Math.max(w, 120), 800) * r, Math.min(Math.max(h, 40), 600) * r, ready].map(Math.round).join(','); })()";
-        const HEIGHT: &str = "(() => { const d = document.documentElement; if (!d) return '';            const h = Math.ceil(Math.max(d.scrollHeight, document.body ? document.body.scrollHeight : 0));            return String(Math.round(Math.min(Math.max(h, 40), 600) * (window.devicePixelRatio || 1))); })()";
+        const SETTLED: &str = "(() => { const d = document.documentElement; if (!d) return '';            const b = document.body;            const w = Math.ceil(Math.max(d.scrollWidth, b ? b.scrollWidth : 0));            const h = Math.ceil(Math.max(d.scrollHeight, b ? b.scrollHeight : 0));            const r = window.devicePixelRatio || 1;            return [Math.min(Math.max(w, 120), 800) * r, Math.min(Math.max(h, 40), 600) * r].map(Math.round).join(','); })()";
         let size = self.panel_size.clone();
         let settled = self.panel_width.clone();
         let known_width = settled
@@ -601,7 +604,7 @@ impl WryEngine {
             .filter(|w| w.settled)
             .map(|w| w.width);
         let script = if known_width.is_some() {
-            HEIGHT
+            SETTLED
         } else {
             MEASURE
         };
@@ -613,7 +616,22 @@ impl WryEngine {
                 .filter_map(|p| p.parse::<u32>().ok())
                 .collect();
             let measured = match (known_width, parts.as_slice()) {
-                (Some(w), [h]) => Some((w, *h)),
+                (Some(w), [scroll, h]) => {
+                    // Wider than the popup: it overflows, widen it. A few
+                    // pixels' slack: the viewport's width rounded to CSS
+                    // pixels must not make it creep wider measure by measure.
+                    let w = if *scroll > w + 8 {
+                        let mut width = settled.lock().unwrap_or_else(|p| p.into_inner());
+                        *width = Some(PanelWidth {
+                            width: *scroll,
+                            settled: true,
+                        });
+                        *scroll
+                    } else {
+                        w
+                    };
+                    Some((w, *h))
+                }
                 (None, [w, h, ready]) => {
                     let mut width = settled.lock().unwrap_or_else(|p| p.into_inner());
                     let same = width.is_some_and(|last| last.width == *w);
