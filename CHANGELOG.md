@@ -4,6 +4,13 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.40.1] - 2026-12-11
+
+### Corrigé
+
+- Les popups d'extensions qui prennent leur taille une fois lancées
+  (Bitwarden) ne restent plus étroites : elles s'élargissent à leur contenu.
+
 ## [0.40.0] - 2026-12-10
 
 ### Modifié
