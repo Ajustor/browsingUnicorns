@@ -770,6 +770,13 @@ impl eframe::App for BrowserApp {
         // show through.
         let holes = page_holes(floating_layers(ctx), page, ctx.pixels_per_point());
         self.browser.set_page_holes(&holes);
+        // The title bar dragged: egui-winit moves the window only while it
+        // has the keyboard, and a page (another window to it) may keep it
+        // after a click on the title bar. The window moves anyway.
+        let drag = ctx.viewport(|v| v.commands.contains(&ViewportCommand::StartDrag));
+        if drag && ctx.input(|i| i.viewport().focused != Some(true)) {
+            self.browser.engine().start_window_drag();
+        }
         self.after_frame(ctx);
     }
 

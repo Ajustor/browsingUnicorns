@@ -666,6 +666,9 @@ pub trait DesktopEngine: WebEngine {
     fn take_key_presses(&mut self) -> Vec<KeyPress>;
     /// Gives the keyboard back to the window.
     fn focus_window(&self);
+    /// Moves the window with the mouse, the button held (its title bar
+    /// dragged), where the UI toolkit would not: the keyboard in a page.
+    fn start_window_drag(&self);
     /// Whether a page got the keyboard since last asked.
     fn take_page_focused(&mut self) -> bool;
     /// What the site of `tab` showed of its connection, where the engine

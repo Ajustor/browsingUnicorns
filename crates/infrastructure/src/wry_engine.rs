@@ -1779,6 +1779,9 @@ impl application::ports::DesktopEngine for WryEngine {
     fn focus_window(&self) {
         WryEngine::focus_window(self);
     }
+    fn start_window_drag(&self) {
+        self.parent.start_drag();
+    }
     fn take_page_focused(&mut self) -> bool {
         WryEngine::take_page_focused(self)
     }

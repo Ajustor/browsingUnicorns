@@ -70,6 +70,44 @@ impl ParentWindow {
     /// Windows only: elsewhere the toolkit's icon stays.
     #[cfg(not(windows))]
     pub fn use_app_icon(&self) {}
+
+    /// Moves the window with the mouse, the button held, as its title bar
+    /// would: what winit does for egui's `StartDrag`, which egui-winit
+    /// drops when the keyboard is in a page (another window to winit).
+    #[cfg(windows)]
+    pub fn start_drag(&self) {
+        use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+        use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetCursorPos, HTCAPTION, PostMessageW, WM_NCLBUTTONDOWN,
+        };
+
+        let RawWindowHandle::Win32(handle) = self.0 else {
+            return;
+        };
+        let hwnd = HWND(handle.hwnd.get() as *mut _);
+        // Safety: a live window (`new`'s contract).
+        unsafe {
+            let mut point = POINT::default();
+            if GetCursorPos(&mut point).is_err() {
+                return;
+            }
+            let _ = ReleaseCapture();
+            let at = (point.x as u16 as u32 | ((point.y as u16 as u32) << 16)) as i32;
+            if let Err(e) = PostMessageW(
+                Some(hwnd),
+                WM_NCLBUTTONDOWN,
+                WPARAM(HTCAPTION as usize),
+                LPARAM(at as isize),
+            ) {
+                log::warn!("window drag: {e}");
+            }
+        }
+    }
+
+    /// Elsewhere egui-winit's own drag works.
+    #[cfg(not(windows))]
+    pub fn start_drag(&self) {}
 }
 
 impl HasWindowHandle for ParentWindow {
