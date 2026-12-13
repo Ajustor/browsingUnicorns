@@ -4,6 +4,13 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.40.2] - 2026-12-13
+
+### Corrigé
+
+- Sous Windows, la fenêtre se déplace de nouveau par sa barre de titre
+  quand le panneau de droite est ouvert : le clic y était souvent ignoré.
+
 ## [0.40.1] - 2026-12-11
 
 ### Corrigé
