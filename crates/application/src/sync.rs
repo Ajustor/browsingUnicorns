@@ -88,10 +88,11 @@ pub struct SyncSchedule {
 }
 
 impl SyncSchedule {
-    /// Rounds run this long after a local change...
-    pub const AFTER_CHANGE: Duration = Duration::from_secs(15);
+    /// Rounds run this long after a local change (every page visited is
+    /// one: the relay's free tier allows 1000 writes and lists a day)...
+    pub const AFTER_CHANGE: Duration = Duration::from_secs(2 * 60);
     /// ...and at least this often otherwise.
-    pub const EVERY: Duration = Duration::from_secs(5 * 60);
+    pub const EVERY: Duration = Duration::from_secs(15 * 60);
     /// The first round waits this long after start-up.
     pub const STARTUP_DELAY: Duration = Duration::from_secs(5);
 

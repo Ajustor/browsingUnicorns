@@ -640,10 +640,6 @@ class BrowserController(
     }
 
     /**
-     * While the app is in the foreground: a round 15 s after a change, and
-     * at least every 5 minutes.
-     */
-    /**
      * While the app is shown, every minute: the tabs unseen half an hour
      * go to sleep (their WebView destroyed, their page loaded again once
      * shown), as on the desktop.
@@ -660,11 +656,15 @@ class BrowserController(
         if (browser.sleepIdleTabs(idleSeconds.toULong(), views.playingTabs.toList()) > 0u) refresh()
     }
 
+    /**
+     * While the app is in the foreground: a round 2 minutes after a change,
+     * and at least every 15 minutes (as on the desktop).
+     */
     suspend fun syncLoop() {
         while (true) {
             if (sync.enabled && !syncing) {
                 val since = System.currentTimeMillis() - lastSync
-                if (since >= 5 * 60_000 || (since >= 15_000 && browser.hasUnsyncedChanges())) syncNow()
+                if (since >= SYNC_EVERY_MS || (since >= SYNC_AFTER_CHANGE_MS && browser.hasUnsyncedChanges())) syncNow()
             }
             delay(5_000)
         }
@@ -673,6 +673,10 @@ class BrowserController(
     companion object {
         /** A tab unseen this long goes to sleep (seconds). */
         private const val SLEEP_AFTER_S = 30L * 60
+
+        /** Sync rounds: this long after a change, at least this often. */
+        private const val SYNC_AFTER_CHANGE_MS = 2L * 60_000
+        private const val SYNC_EVERY_MS = 15L * 60_000
 
         /** Scrolled this far (dp) one way, the bars fold or come back. */
         private const val SCROLL_THRESHOLD_DP = 48
