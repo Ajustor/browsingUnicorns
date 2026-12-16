@@ -4,6 +4,16 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.40.3] - 2026-12-16
+
+### Modifié
+
+- La synchro est plus espacée : 2 minutes après un changement (au lieu de
+  15 s) et au moins toutes les 15 minutes (au lieu de 5), sur ordinateur
+  comme sur Android. Chaque page visitée comptait comme un changement et
+  épuisait le quota du relais en soirée. « Synchroniser maintenant » reste
+  immédiat.
+
 ## [0.40.2] - 2026-12-13
 
 ### Corrigé
