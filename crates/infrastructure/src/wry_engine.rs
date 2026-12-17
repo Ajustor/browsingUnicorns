@@ -1014,6 +1014,10 @@ fn holes_in(holes: &[Viewport], page: Viewport, area: Viewport) -> Vec<Viewport>
 
 impl WebEngine for WryEngine {
     fn open_view(&mut self, tab: TabId, address: &WebAddress) -> Result<(), EngineError> {
+        // Its waits dispatch the window's messages: a frame drawn in one
+        // wakes no other tab (see `can_open_view`).
+        #[cfg(windows)]
+        let _making = crate::webview2_com_waits::MakingView::start();
         let emit = self.emitter();
         let on_load = emit.clone();
         let on_title = emit.clone();
