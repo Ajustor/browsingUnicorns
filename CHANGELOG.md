@@ -4,6 +4,13 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.41.1] - 2026-12-17
+
+### Corrigé
+
+- Sous Windows, passer vite d'un onglet en sommeil à l'autre sans attendre
+  qu'ils se rechargent ne fige plus le navigateur.
+
 ## [0.41.0] - 2026-12-17
 
 ### Modifié
