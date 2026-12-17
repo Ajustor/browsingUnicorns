@@ -4,6 +4,17 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.41.0] - 2026-12-17
+
+### Modifié
+
+- Un lien qui s'ouvre dans un nouvel onglet (`target="_blank"`,
+  `window.open`) affiche maintenant cet onglet au lieu de le laisser
+  derrière. Le clic molette, Ctrl+clic (Cmd+clic sur macOS) et « Ouvrir le
+  lien dans un nouvel onglet » du menu clic droit l'ouvrent toujours
+  derrière ; Ctrl+Maj+clic l'affiche, comme dans Chrome. Sur Android, rien
+  ne change.
+
 ## [0.40.3] - 2026-12-16
 
 ### Modifié

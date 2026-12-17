@@ -729,7 +729,7 @@ dependencies = [
 
 [[package]]
 name = "browsing-unicorns"
-version = "0.40.3"
+version = "0.41.0"
 dependencies = [
  "anyhow",
  "application",
