@@ -348,6 +348,7 @@ fn base_builder<'a>(
                 on_new_window(EngineEvent::NewTabRequested {
                     opener: None,
                     address,
+                    background: false,
                 });
             }
             NewWindowResponse::Deny
@@ -721,6 +722,7 @@ impl WryEngine {
             credentials: !self.files.private && self.device.borrow().save_passwords,
             // WebView2 tells it itself (GotFocus).
             focus: !cfg!(windows),
+            links: true,
             media: true,
             // Nothing is installed from a private window.
             webapp: !self.files.private,
@@ -1133,7 +1135,9 @@ impl WebEngine for WryEngine {
                 // `window.open` with a size: a popup (a sign-in, a payment),
                 // which talks to its opener (`window.opener`) and closes
                 // itself. WebView2's own window keeps that link; a tab
-                // would break it. Links and plain `window.open`: a tab.
+                // would break it. Links and plain `window.open`: a tab,
+                // shown unless the page script says the link was
+                // middle-clicked or taken from the page's menu.
                 #[cfg(windows)]
                 if features.size.is_some() {
                     return NewWindowResponse::Allow;
@@ -1144,6 +1148,7 @@ impl WebEngine for WryEngine {
                     emit(EngineEvent::NewTabRequested {
                         opener: Some(tab),
                         address,
+                        background: false,
                     });
                 }
                 NewWindowResponse::Deny

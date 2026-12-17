@@ -176,10 +176,13 @@ pub enum EngineEvent {
         title: String,
     },
     /// A page asked for a new window (`target="_blank"`, `window.open`,
-    /// a link opened in a new tab). `opener` is its tab, when known.
+    /// a link opened in a new tab). `opener` is its tab, when known. The
+    /// new tab is shown unless `background`, or unless the page said the
+    /// user asked for it behind ([`PageReport::BackgroundLink`]).
     NewTabRequested {
         opener: Option<TabId>,
         address: WebAddress,
+        background: bool,
     },
     /// What one of the browser's own page scripts reported, read.
     PageReport {
@@ -554,6 +557,10 @@ pub enum PageReport {
     MediaPosition { address: WebAddress, seconds: u32 },
     /// The page got the keyboard (WebKit, where the web view doesn't say).
     Focused,
+    /// A link middle-clicked, Ctrl/Cmd-clicked or right-clicked (the
+    /// page's menu): a new window for that address opens in a tab behind.
+    /// `None`: forget it (the user clicked or typed in the page since).
+    BackgroundLink(Option<WebAddress>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

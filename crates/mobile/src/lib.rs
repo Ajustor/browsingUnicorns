@@ -676,6 +676,7 @@ impl MobileBrowser {
             .handle(application::ports::EngineEvent::NewTabRequested {
                 opener: Some(TabId::new(tab)),
                 address,
+                background: true,
             })
             .map_err(MobileError::new)?;
         self.hub_tick();

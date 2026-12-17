@@ -112,12 +112,12 @@ impl<E: WebEngine> HubHost for BrowserHub<'_, E> {
         ) else {
             return self.create_tab(url, active);
         };
-        let tab = self.browser.open_link_tab(Some(opener), address).ok()?;
+        let tab = self
+            .browser
+            .open_link_tab(Some(opener), address, active)
+            .ok()?;
         // It goes with this run: not reopened as a tab next time.
         self.browser.keep_out_of_session(tab);
-        if active {
-            self.browser.activate(tab);
-        }
         Some(tab)
     }
 

@@ -419,7 +419,9 @@ impl BrowserApp {
                             self.page_focused = true;
                         }
                     }
-                    PageReport::SignIn { .. } | PageReport::MediaPosition { .. } => {}
+                    PageReport::SignIn { .. }
+                    | PageReport::MediaPosition { .. }
+                    | PageReport::BackgroundLink(_) => {}
                 }
             }
             if let EngineEvent::PageMessage { from, url, body } = &event {

@@ -4,7 +4,7 @@
 use application::ports::{PageReport, PageShortcut};
 use domain::WebAddress;
 
-use super::{credentials, focus, media, webapp};
+use super::{credentials, focus, links, media, webapp};
 
 /// What a page script's message is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +43,12 @@ pub fn read(body: &str) -> Read {
             Err(_) => Read::Dropped,
         };
     }
+    if let Some(link) = links::background(body) {
+        return match link.map(|url| WebAddress::parse(&url)).transpose() {
+            Ok(address) => Read::Report(PageReport::BackgroundLink(address)),
+            Err(_) => Read::Dropped,
+        };
+    }
     if focus::focused(body) {
         return Read::Report(PageReport::Focused);
     }
@@ -78,6 +84,16 @@ mod tests {
         assert_eq!(
             read(r#"{"op":"credentials.submit","username":"me","password":"pw"}"#),
             Read::Dropped
+        );
+        assert_eq!(
+            read(r#"{"op":"link.background","url":"https://a.com/x"}"#),
+            Read::Report(PageReport::BackgroundLink(Some(
+                WebAddress::parse("https://a.com/x").unwrap()
+            )))
+        );
+        assert_eq!(
+            read(r#"{"op":"link.background","url":null}"#),
+            Read::Report(PageReport::BackgroundLink(None))
         );
         assert_eq!(read(r#"{"op":"storage.get","keys":null}"#), Read::Other);
         assert_eq!(read("not json"), Read::Other);

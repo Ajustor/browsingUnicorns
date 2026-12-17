@@ -149,6 +149,7 @@ impl HostEngine {
             blocker: false,
             credentials: self.credentials,
             focus: false,
+            links: false,
             media: false,
             // What a page offers to install (private tabs' reports are dropped).
             webapp: true,

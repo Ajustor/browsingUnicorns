@@ -117,6 +117,9 @@ pub struct Browser<E: WebEngine> {
     /// By tab: where its page's video is (the page's address, seconds), to
     /// start again there once the tab sleeps.
     media_positions: HashMap<TabId, (WebAddress, u32)>,
+    /// The link last middle-clicked or right-clicked, and its tab: a new
+    /// window for it opens behind.
+    background_link: Option<(TabId, WebAddress)>,
     /// Tabs whose page crashed: they stay without a page (the presentation
     /// says so) until reloaded or shown again.
     crashed: std::collections::HashSet<TabId>,
@@ -146,6 +149,7 @@ impl<E: WebEngine> Browser<E> {
             typed_usernames: HashMap::new(),
             last_seen: HashMap::new(),
             media_positions: HashMap::new(),
+            background_link: None,
             crashed: std::collections::HashSet::new(),
             seen_cookies: SeenCookies::default(),
         }
@@ -392,8 +396,18 @@ impl<E: WebEngine> Browser<E> {
                     }
                 }
             }
-            EngineEvent::NewTabRequested { opener, address } => {
-                self.open_link_tab(opener, address)?;
+            EngineEvent::NewTabRequested {
+                opener,
+                address,
+                background,
+            } => {
+                // Behind only for the link the user asked so (a middle
+                // click, the page's menu): links and `window.open` are shown.
+                let asked = self
+                    .background_link
+                    .take()
+                    .is_some_and(|(tab, link)| opener == Some(tab) && link == address);
+                self.open_link_tab(opener, address, !(background || asked))?;
             }
             // Kept for the site's next pages; this device's, not synced.
             EngineEvent::ZoomChanged { host, percent } => {
@@ -474,6 +488,9 @@ impl<E: WebEngine> Browser<E> {
                 self.media_position(tab, address, seconds);
             }
             PageReport::Focused => self.handle(EngineEvent::PageFocused { tab })?,
+            PageReport::BackgroundLink(link) => {
+                self.background_link = link.map(|address| (tab, address));
+            }
             PageReport::AppInfo(_) | PageReport::Shortcut(_) => {}
         }
         Ok(())
@@ -747,6 +764,7 @@ mod tests {
             b.handle(EngineEvent::NewTabRequested {
                 opener: Some(t1),
                 address: addr("https://link.com/"),
+                background: false,
             })
             .unwrap();
             link = b.session().tabs().iter().map(|t| t.id()).max().unwrap();

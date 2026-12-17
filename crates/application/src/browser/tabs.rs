@@ -11,13 +11,14 @@ use crate::ports::WebEngine;
 const CLOSED_TABS: usize = 25;
 
 impl<E: WebEngine> Browser<E> {
-    /// Opens a tab for a link of `opener`'s page, next to it, and leaves
-    /// `opener` shown. Without `opener` (or when it is closed), a tab after
-    /// the last one, shown.
+    /// Opens a tab for a link of `opener`'s page, next to it, shown if
+    /// `shown` (else `opener` stays shown). Without `opener` (or when it is
+    /// closed), a tab after the last one, shown.
     pub fn open_link_tab(
         &mut self,
         opener: Option<TabId>,
         address: WebAddress,
+        shown: bool,
     ) -> Result<TabId, BrowserError> {
         let Some(id) = opener.and_then(|o| self.session.open_tab_from(o)) else {
             return self.open_tab_in(Some(address), self.active_is_private());
@@ -30,6 +31,9 @@ impl<E: WebEngine> Browser<E> {
         if let Err(e) = opened {
             self.session.close_tab(id);
             return Err(e.into());
+        }
+        if shown {
+            self.activate(id);
         }
         Ok(id)
     }
@@ -353,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn links_open_in_a_tab_next_to_their_page_which_stays_shown() {
+    fn links_open_in_a_tab_next_to_their_page_shown() {
         let mut b = browser();
         let page = b.open_tab(None).unwrap();
         let last = b.open_tab(None).unwrap();
@@ -362,18 +366,70 @@ mod tests {
         b.handle(EngineEvent::NewTabRequested {
             opener: Some(page),
             address: addr("https://link.com/"),
+            background: false,
         })
         .unwrap();
         let tabs: Vec<TabId> = b.session().tabs().iter().map(|t| t.id()).collect();
         assert_eq!(tabs.len(), 3);
         let link = tabs[1];
         assert_eq!(tabs, vec![page, link, last]);
-        assert_eq!(b.session().active_id(), Some(page));
+        assert_eq!(b.session().active_id(), Some(link));
         assert_eq!(
             take_calls(&mut b),
-            vec![Call::Open(link.get(), "https://link.com/".into())],
-            "opened but not shown"
+            vec![
+                Call::Open(link.get(), "https://link.com/".into()),
+                Call::Show(Some(link.get())),
+            ]
         );
+    }
+
+    #[test]
+    fn links_middle_clicked_or_from_the_menu_open_behind() {
+        let mut b = browser();
+        let page = b.open_tab(None).unwrap();
+        let other = b.open_tab(None).unwrap();
+        b.activate(page);
+        let report = |b: &mut Browser<_>, tab: TabId, link: Option<&str>| {
+            b.handle(EngineEvent::PageReport {
+                from: crate::ports::PageSource::Tab(tab),
+                report: crate::ports::PageReport::BackgroundLink(link.map(addr)),
+            })
+            .unwrap();
+        };
+        let open = |b: &mut Browser<_>, url: &str| {
+            b.handle(EngineEvent::NewTabRequested {
+                opener: Some(page),
+                address: addr(url),
+                background: false,
+            })
+            .unwrap();
+            b.session().active_id()
+        };
+        // The link asked behind: the page stays shown, once.
+        report(&mut b, page, Some("https://a.com/"));
+        assert_eq!(open(&mut b, "https://a.com/"), Some(page));
+        assert_ne!(open(&mut b, "https://a.com/"), Some(page));
+        b.activate(page);
+        // Another address (a script's window), another tab's link, or
+        // forgotten: shown.
+        report(&mut b, page, Some("https://a.com/"));
+        assert_ne!(open(&mut b, "https://b.com/"), Some(page));
+        b.activate(page);
+        report(&mut b, other, Some("https://a.com/"));
+        assert_ne!(open(&mut b, "https://a.com/"), Some(page));
+        b.activate(page);
+        report(&mut b, page, Some("https://a.com/"));
+        report(&mut b, page, None);
+        assert_ne!(open(&mut b, "https://a.com/"), Some(page));
+        b.activate(page);
+        // The engine knows it is behind.
+        b.handle(EngineEvent::NewTabRequested {
+            opener: Some(page),
+            address: addr("https://c.com/"),
+            background: true,
+        })
+        .unwrap();
+        assert_eq!(b.session().active_id(), Some(page));
     }
 
     #[test]
@@ -474,7 +530,9 @@ mod tests {
     fn new_window_requests_without_opener_open_a_shown_tab() {
         let mut b = browser();
         b.open_tab(None).unwrap();
-        let id = b.open_link_tab(None, addr("https://popup.com/")).unwrap();
+        let id = b
+            .open_link_tab(None, addr("https://popup.com/"), false)
+            .unwrap();
         assert_eq!(b.session().len(), 2);
         assert_eq!(b.session().active_id(), Some(id));
     }

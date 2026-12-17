@@ -22,6 +22,7 @@ use crate::user_scripts::read_code;
 
 pub mod credentials;
 pub mod focus;
+pub mod links;
 pub mod media;
 pub mod reports;
 pub mod webapp;
@@ -70,6 +71,9 @@ pub struct Sources<'a> {
     /// Add the script that says when a page gets the keyboard (where the
     /// web view doesn't tell).
     pub focus: bool,
+    /// Add the script that says which link the user wants in a tab
+    /// behind (middle click, the page's menu).
+    pub links: bool,
     /// Add the script that says where a YouTube video is (a tab put to
     /// sleep starts it again there).
     pub media: bool,
@@ -177,6 +181,9 @@ pub fn page_scripts(sources: &Sources<'_>) -> Vec<String> {
     }
     if sources.focus {
         out.push(focus::script());
+    }
+    if sources.links {
+        out.push(links::script());
     }
     if sources.media {
         out.push(media::script());
@@ -346,6 +353,7 @@ mod tests {
             blocker: false,
             credentials: false,
             focus: false,
+            links: false,
             media: false,
             webapp: false,
         };
@@ -387,6 +395,7 @@ mod tests {
             blocker: true,
             credentials: false,
             focus: false,
+            links: false,
             media: false,
             webapp: false,
             ..sources(false)
@@ -437,6 +446,7 @@ mod tests {
             blocker: true,
             credentials: true,
             focus: false,
+            links: false,
             media: false,
             webapp: false,
         });
