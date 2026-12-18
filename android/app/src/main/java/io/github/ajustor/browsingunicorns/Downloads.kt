@@ -20,7 +20,7 @@ import android.util.Base64
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
-import android.webkit.URLUtil
+import android.webkit.MimeTypeMap
 import android.webkit.WebView
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewCompat
@@ -105,9 +105,12 @@ class Downloads(private val context: Context) {
 
     /** WebView's DownloadListener: [page] is the address of the page that asked. */
     fun start(view: WebView, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?, page: String?) {
-        val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+        val scheme = Uri.parse(url).scheme?.lowercase()
+        val name = downloadName(url, contentDisposition, mimeType, null) {
+            MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
+        }
         withStorage {
-            when (Uri.parse(url).scheme?.lowercase()) {
+            when (scheme) {
                 "http", "https" -> enqueue(url, name, userAgent, mimeType, page, cookies(view, url))
                 "data" -> Thread {
                     runCatching {
@@ -146,7 +149,7 @@ class Downloads(private val context: Context) {
                 cookies?.let { addRequestHeader("Cookie", it) }
                 userAgent?.let { addRequestHeader("User-Agent", it) }
                 page?.let { addRequestHeader("Referer", it) }
-                mimeType?.takeIf { it.isNotBlank() }?.let { setMimeType(it) }
+                typeOf(name, mimeType)?.let { setMimeType(it) }
                 setTitle(name)
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
@@ -219,7 +222,7 @@ class Downloads(private val context: Context) {
 
     /** A new file [name] in the Downloads folder, to write into. */
     private fun openSink(name: String, mimeType: String?): Sink {
-        val type = mimeType?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+        val type = typeOf(name, mimeType) ?: "application/octet-stream"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
             val values = ContentValues().apply {
@@ -270,6 +273,15 @@ class Downloads(private val context: Context) {
             }
         }
     }
+
+    /**
+     * The type [name] is saved as: its extension's when known, the server's
+     * otherwise: a type not matching the name's extension may make the
+     * media store add its own (`data.csv` sent as text/plain: `data.csv.txt`).
+     */
+    private fun typeOf(name: String, mimeType: String?): String? =
+        extension(name)?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.lowercase()) }
+            ?: mimeType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
 
     /** `name`, or `name (1)`, `name (2)`... if taken. */
     private fun unique(dir: File, name: String): File {
