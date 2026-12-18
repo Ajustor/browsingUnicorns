@@ -1110,7 +1110,7 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
         addJavascriptInterface(MediaBridge(tab), "BUMedia")
         if (documentStart) WebViewCompat.addDocumentStartJavaScript(this, mediaScript, setOf("*"))
         addJavascriptInterface(Bridge(PageTarget.Tab(tab)), "BUBridge")
-        addJavascriptInterface(downloads.Bridge(), "BUDownloads")
+        downloads.attach(this)
         setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             downloads.start(this, url, userAgent, contentDisposition, mimeType, pages[tab])
         }
@@ -1121,6 +1121,7 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
                 setPlaying(tab, null, false)
                 // Older WebViews: the scripts run as early as the app can.
                 if (!documentStart) view.evaluateJavascript(mediaScript, null)
+                downloads.pageStarted(view)
                 if (!documentStart && !private) pageScripts.forEach { view.evaluateJavascript(it, null) }
                 pendingScriptlets.remove(tab)?.let { view.evaluateJavascript(it, null) }
                 CrashLog.guarded("load started", Unit) { browser.onLoadStarted(tab, url) }

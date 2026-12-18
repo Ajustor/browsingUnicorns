@@ -58,6 +58,14 @@ class Downloads(private val context: Context) {
     /** Blob downloads asked for, by one-time token: a page can't write files on its own. */
     private val pending = ConcurrentHashMap<String, Pending>()
 
+    /**
+     * The names pages gave their `blob:` and `data:` links (`<a download>`),
+     * by address: the download listener isn't told them.
+     */
+    private val names = object : LinkedHashMap<String, String>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 32
+    }
+
     private class Pending(val name: String, val mimeType: String?) {
         /** Where its chunks go, from the first one. */
         var sink: Sink? = null
@@ -95,6 +103,13 @@ class Downloads(private val context: Context) {
             }
         }
 
+        /** A `blob:` or `data:` link named [name] is followed (NAMES_SCRIPT). */
+        @JavascriptInterface
+        fun named(href: String, name: String) {
+            if (href.length > MAX_HINTED_URL) return
+            synchronized(names) { names[href] = name.take(1000) }
+        }
+
         @JavascriptInterface
         fun failed(token: String, reason: String) {
             val p = pending.remove(token) ?: return
@@ -106,7 +121,8 @@ class Downloads(private val context: Context) {
     /** WebView's DownloadListener: [page] is the address of the page that asked. */
     fun start(view: WebView, url: String, userAgent: String?, contentDisposition: String?, mimeType: String?, page: String?) {
         val scheme = Uri.parse(url).scheme?.lowercase()
-        val name = downloadName(url, contentDisposition, mimeType, null) {
+        val hint = if (scheme == "blob" || scheme == "data") synchronized(names) { names.remove(url) } else null
+        val name = downloadName(url, contentDisposition, mimeType, hint) {
             MimeTypeMap.getSingleton().getExtensionFromMimeType(it)
         }
         withStorage {
@@ -283,6 +299,25 @@ class Downloads(private val context: Context) {
         extension(name)?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.lowercase()) }
             ?: mimeType?.substringBefore(';')?.trim()?.takeIf { it.isNotEmpty() }
 
+    /**
+     * Makes [view]'s pages able to hand over blobs and to name their
+     * `blob:`/`data:` downloads. Without document-start scripts, [pageStarted]
+     * runs the names script.
+     */
+    fun attach(view: WebView) {
+        view.addJavascriptInterface(Bridge(), "BUDownloads")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching { WebViewCompat.addDocumentStartJavaScript(view, NAMES_SCRIPT, setOf("*")) }
+        }
+    }
+
+    /** A page starts loading in [view] (attached). */
+    fun pageStarted(view: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            view.evaluateJavascript(NAMES_SCRIPT, null)
+        }
+    }
+
     /** `name`, or `name (1)`, `name (2)`... if taken. */
     private fun unique(dir: File, name: String): File {
         val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
@@ -375,6 +410,41 @@ class Downloads(private val context: Context) {
 
         /** The size of the slices a blob is handed over by (bytes). */
         private const val CHUNK = 512 * 1024
+
+        /** Longer `data:` links aren't named (the name would keep them in memory). */
+        private const val MAX_HINTED_URL = 64 * 1024
+
+        /**
+         * Tells the app the name of a `blob:`/`data:` link with a `download`
+         * name as it is followed: tapped, or clicked by the page's script
+         * (often on a link not in the document, which a listener on it
+         * wouldn't hear).
+         */
+        private val NAMES_SCRIPT = """
+            (() => {
+              const bridge = window.BUDownloads;
+              if (!bridge || window.__buDownloadNames) return;
+              window.__buDownloadNames = true;
+              const tell = (a) => {
+                try {
+                  const href = a && a.href, name = a && a.download;
+                  if (name && href.length <= $MAX_HINTED_URL && /^(blob|data):/i.test(href)) bridge.named(href, name);
+                } catch (e) {}
+              };
+              document.addEventListener("click", (e) => {
+                const path = e.composedPath ? e.composedPath() : [e.target];
+                tell(path.find((n) => n instanceof HTMLAnchorElement));
+              }, true);
+              const proto = HTMLAnchorElement.prototype;
+              const click = proto.click;
+              proto.click = function () { tell(this); return click.apply(this, arguments); };
+              const dispatch = EventTarget.prototype.dispatchEvent;
+              proto.dispatchEvent = function (event) {
+                if (event && event.type === "click") tell(this);
+                return dispatch.apply(this, arguments);
+              };
+            })();
+        """.trimIndent()
 
         /** The bytes of a `data:[<type>][;base64],<data>` address. */
         fun decodeDataUrl(url: String): ByteArray {

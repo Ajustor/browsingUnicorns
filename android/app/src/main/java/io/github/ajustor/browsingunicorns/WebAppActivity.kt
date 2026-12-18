@@ -373,13 +373,14 @@ class WebAppActivity : ComponentActivity() {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, darkPages)
         }
-        addJavascriptInterface(downloads.Bridge(), "BUDownloads")
+        downloads.attach(this)
         setDownloadListener { address, userAgent, contentDisposition, mimeType, _ ->
             downloads.start(this, address, userAgent, contentDisposition, mimeType, pageUrl)
         }
         webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, address: String, favicon: Bitmap?) {
                 pageUrl = address
+                downloads.pageStarted(view)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, address: String, isReload: Boolean) {
