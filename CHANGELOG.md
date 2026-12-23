@@ -4,6 +4,14 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.41.3] - 2026-12-23
+
+### Corrigé
+
+- Sous Windows, le navigateur pouvait se figer en manipulant les onglets
+  (ouvrir, fermer, changer) au moment où un champ de texte de la page prenait
+  ou perdait le clavier.
+
 ## [0.41.2] - 2026-12-18
 
 ### Corrigé
