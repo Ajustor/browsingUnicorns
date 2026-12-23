@@ -206,6 +206,8 @@ pub fn build(
     if app.is_none() {
         parent.use_app_icon();
     }
+    #[cfg(windows)]
+    parent.keep_frames_out_of_waits();
     let (sender, receiver) = mpsc::channel();
     let ctx = cc.egui_ctx.clone();
     let page_token = new_token();

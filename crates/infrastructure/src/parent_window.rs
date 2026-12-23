@@ -15,6 +15,17 @@ impl ParentWindow {
         Ok(Self(window.window_handle()?.as_raw()))
     }
 
+    /// Draws no frame of the window inside WebView2's waits: opening a
+    /// tab there hangs the browser.
+    #[cfg(all(windows, feature = "desktop"))]
+    pub fn keep_frames_out_of_waits(&self) {
+        if let RawWindowHandle::Win32(handle) = self.0 {
+            crate::webview2_com_waits::keep_frames_out(windows::Win32::Foundation::HWND(
+                handle.hwnd.get() as *mut _,
+            ));
+        }
+    }
+
     /// Gives the window the executable's icon (`assets/icon.ico`, put in by
     /// build.rs) at the sizes Windows asks for. winit sets the small icon
     /// alone; the taskbar and Alt+Tab show the big one, left empty.
