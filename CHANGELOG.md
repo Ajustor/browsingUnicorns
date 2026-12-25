@@ -4,6 +4,13 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.41.4] - 2026-12-25
+
+### Corrigé
+
+- Sous Windows, ouvrir un fichier de l'ordinateur (double-clic, ou son chemin
+  dans la barre d'adresse) affiche le fichier au lieu de lancer une recherche.
+
 ## [0.41.3] - 2026-12-23
 
 ### Corrigé
