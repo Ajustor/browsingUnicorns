@@ -85,13 +85,15 @@ impl GroupColor {
 }
 
 /// Tabs kept side by side under a name and a colour. Collapsed, only its
-/// label shows in the tab strip.
+/// label shows in the tab strip. A group may be inside another one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TabGroup {
     id: GroupId,
     pub name: String,
     pub color: GroupColor,
     pub collapsed: bool,
+    /// The group it is in; only the session moves it.
+    pub(crate) parent: Option<GroupId>,
 }
 
 impl TabGroup {
@@ -101,11 +103,17 @@ impl TabGroup {
             name: String::new(),
             color,
             collapsed: false,
+            parent: None,
         }
     }
 
     pub fn id(&self) -> GroupId {
         self.id
+    }
+
+    /// The group it is in, if any.
+    pub fn parent(&self) -> Option<GroupId> {
+        self.parent
     }
 }
 

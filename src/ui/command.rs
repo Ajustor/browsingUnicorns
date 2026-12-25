@@ -75,6 +75,12 @@ pub enum Command {
     SetPinned(TabId, bool),
     /// Puts a tab in a new group of its own.
     NewGroup(TabId),
+    /// Puts a tab in a new group inside its own.
+    NewSubgroup(TabId),
+    /// Moves a group (first) into another.
+    NestGroup(GroupId, GroupId),
+    /// Takes a group out of the one it is in.
+    UnnestGroup(GroupId),
     AddToGroup(TabId, GroupId),
     RemoveFromGroup(TabId),
     RenameGroup(GroupId, String),

@@ -20,7 +20,8 @@ binaire reste petit et le moteur profite des mises à jour de sécurité de l'OS
 - 📌 Onglets épinglés et groupes d'onglets (bureau, clic droit sur un
   onglet) : épinglés en tête, réduits à leur icône ; groupes nommés et
   colorés, repliés d'un clic sur leur étiquette (clic droit : nom, couleur,
-  dissocier, fermer) ; gardés d'une session à l'autre
+  dissocier, fermer) ; gardés d'une session à l'autre. Un groupe peut en
+  contenir d'autres : la colonne d'onglets à gauche les montre en arborescence
 - 🔎 Recherche dans les onglets ouverts (Ctrl+Shift+A, loupe de la barre
   d'onglets) : lettres dans l'ordre, comme « aller au fichier » d'un
   éditeur, sur le titre et l'adresse ; ↑↓ puis Entrée

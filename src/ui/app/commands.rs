@@ -310,13 +310,20 @@ impl BrowserApp {
             Command::Activate(id) => self.browser.activate(id),
             Command::MoveTab(id, to) => self.browser.move_tab(id, to),
             Command::SetPinned(id, pinned) => self.browser.set_pinned(id, pinned),
-            Command::NewGroup(id) => {
-                if let Some(group) = self.browser.new_group(id) {
+            Command::NewGroup(id) | Command::NewSubgroup(id) => {
+                let group = if matches!(command, Command::NewSubgroup(_)) {
+                    self.browser.new_subgroup(id)
+                } else {
+                    self.browser.new_group(id)
+                };
+                if let Some(group) = group {
                     // Named at once, as in other browsers.
                     self.tab_search.close();
                     self.naming_group = Some(group);
                 }
             }
+            Command::NestGroup(group, into) => self.browser.nest_group(group, into),
+            Command::UnnestGroup(group) => self.browser.unnest_group(group),
             Command::AddToGroup(id, group) => self.browser.add_to_group(id, group),
             Command::RemoveFromGroup(id) => self.browser.remove_from_group(id),
             Command::RenameGroup(group, name) => self.browser.rename_group(group, &name),

@@ -749,6 +749,12 @@ mod tests {
         saves(&mut b, &store, "expand", |b| {
             b.set_group_collapsed(group, false)
         });
+        let mut inner = None;
+        saves(&mut b, &store, "subgroup", |b| inner = b.new_subgroup(t2));
+        let inner = inner.unwrap();
+        saves(&mut b, &store, "group out", |b| b.unnest_group(inner));
+        saves(&mut b, &store, "group in", |b| b.nest_group(inner, group));
+        saves(&mut b, &store, "ungroup inner", |b| b.ungroup(inner));
         saves(&mut b, &store, "out of group", |b| b.remove_from_group(t2));
         saves(&mut b, &store, "ungroup", |b| b.ungroup(group));
         saves(&mut b, &store, "split", |b| {

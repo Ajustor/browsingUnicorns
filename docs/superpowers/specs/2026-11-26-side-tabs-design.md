@@ -30,7 +30,9 @@ Date : 2026-11-26. Desktop uniquement (Android a son interface Kotlin).
 - En-tête : pastille privée, nouvel onglet, recherche d'onglets, replier.
 - Onglets épinglés : grille d'icônes en haut.
 - Groupes : ligne d'en-tête (couleur, nom, chevron, menu du groupe), onglets
-  indentés dessous ; un groupe replié cache ses onglets.
+  indentés dessous ; un groupe replié cache ses onglets. Un groupe dans un
+  groupe est indenté d'un cran de plus (cinq au plus), un trait de la couleur
+  de chaque groupe descendant de son chevron.
 - Onglet : favicon, titre coupé à la largeur (tooltip egui), bouton son,
   × au survol ou sur l'actif. Clic : activer ; clic milieu : fermer ;
   menu contextuel identique à la barre du haut.

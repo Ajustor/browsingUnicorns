@@ -4,6 +4,21 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+### Ajouté
+
+- Des groupes d'onglets dans des groupes (bureau) : clic droit sur un onglet
+  groupé pour le mettre dans un nouveau sous-groupe, clic droit sur un groupe
+  pour le déplacer dans un autre ou le sortir de son groupe parent. Avec les
+  onglets à gauche, ils forment une arborescence ; replier un groupe replie
+  tout ce qu'il contient.
+
+### Modifié
+
+- « Retirer du groupe » sort l'onglet d'un seul niveau : d'un sous-groupe, il
+  passe dans le groupe qui le contient.
+
 ## [0.41.4] - 2026-12-25
 
 ### Corrigé

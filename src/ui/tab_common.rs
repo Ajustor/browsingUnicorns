@@ -91,42 +91,23 @@ pub(super) fn tab_menu(
         Command::NewGroup(tab.id()),
         commands,
     );
-    let others: Vec<&TabGroup> = session
-        .groups()
-        .iter()
-        .filter(|g| Some(g.id()) != tab.group())
-        .collect();
-    if !others.is_empty() {
-        ui.menu_button(
-            format!("{}  {}", icon::SQUARES_FOUR, i18n::tabs::add_to_group()),
-            |ui| {
-                for group in others {
-                    // A dot of its colour, then its name.
-                    let mut job = egui::text::LayoutJob::default();
-                    job.append(
-                        icon::CIRCLE,
-                        0.0,
-                        egui::TextFormat::simple(
-                            egui::FontId::proportional(13.0),
-                            super::theme::group_color(group.color),
-                        ),
-                    );
-                    job.append(
-                        &format!("  {}", group_title(session, group)),
-                        0.0,
-                        egui::TextFormat::simple(
-                            egui::FontId::proportional(14.0),
-                            ui.visuals().text_color(),
-                        ),
-                    );
-                    if ui.button(job).clicked() {
-                        commands.push(Command::AddToGroup(tab.id(), group.id()));
-                        ui.close();
-                    }
-                }
-            },
+    if tab.group().is_some() {
+        item(
+            ui,
+            icon::TREE_STRUCTURE,
+            i18n::tabs::add_to_new_subgroup(),
+            Command::NewSubgroup(tab.id()),
+            commands,
         );
     }
+    groups_submenu(
+        ui,
+        session,
+        &format!("{}  {}", icon::SQUARES_FOUR, i18n::tabs::add_to_group()),
+        |g| Some(g.id()) != tab.group(),
+        |g| Command::AddToGroup(tab.id(), g),
+        commands,
+    );
     if tab.group().is_some() {
         item(
             ui,
@@ -193,6 +174,50 @@ pub(super) fn tab_menu(
     );
 }
 
+/// A submenu of the groups that `fits` lets in, each under the one it is in;
+/// nothing without any.
+fn groups_submenu(
+    ui: &mut egui::Ui,
+    session: &Session,
+    title: &str,
+    fits: impl Fn(&TabGroup) -> bool,
+    command: impl Fn(GroupId) -> Command,
+    commands: &mut Vec<Command>,
+) {
+    let mut groups = session.groups_in_order();
+    groups.retain(|g| fits(g));
+    if groups.is_empty() {
+        return;
+    }
+    ui.menu_button(title, |ui| {
+        for group in groups {
+            let depth = session.group_path(group.id()).len() - 1;
+            // A dot of its colour, then its name.
+            let mut job = egui::text::LayoutJob::default();
+            job.append(
+                icon::CIRCLE,
+                depth as f32 * 12.0,
+                egui::TextFormat::simple(
+                    egui::FontId::proportional(13.0),
+                    super::theme::group_color(group.color),
+                ),
+            );
+            job.append(
+                &format!("  {}", group_title(session, group)),
+                0.0,
+                egui::TextFormat::simple(
+                    egui::FontId::proportional(14.0),
+                    ui.visuals().text_color(),
+                ),
+            );
+            if ui.button(job).clicked() {
+                commands.push(command(group.id()));
+                ui.close();
+            }
+        }
+    });
+}
+
 /// A group's name, else what stands for it in the menus.
 pub(super) fn group_title(session: &Session, group: &TabGroup) -> String {
     if group.name.is_empty() {
@@ -202,8 +227,13 @@ pub(super) fn group_title(session: &Session, group: &TabGroup) -> String {
     }
 }
 
-/// A group's menu: its name, its colour, ungroup, close.
-pub(super) fn group_menu(ui: &mut egui::Ui, group: &TabGroup, commands: &mut Vec<Command>) {
+/// A group's menu: its name, its colour, the group it is in, ungroup, close.
+pub(super) fn group_menu(
+    ui: &mut egui::Ui,
+    session: &Session,
+    group: &TabGroup,
+    commands: &mut Vec<Command>,
+) {
     let mut name = group.name.clone();
     let field = ui.add(
         egui::TextEdit::singleline(&mut name)
@@ -238,6 +268,26 @@ pub(super) fn group_menu(ui: &mut egui::Ui, group: &TabGroup, commands: &mut Vec
         }
     });
     ui.separator();
+    groups_submenu(
+        ui,
+        session,
+        &format!("{}  {}", icon::TREE_STRUCTURE, i18n::tabs::nest_group()),
+        |g| session.can_nest(group.id(), g.id()),
+        |into| Command::NestGroup(group.id(), into),
+        commands,
+    );
+    if group.parent().is_some()
+        && ui
+            .button(format!(
+                "{}  {}",
+                icon::ARROW_ELBOW_LEFT_UP,
+                i18n::tabs::unnest_group()
+            ))
+            .clicked()
+    {
+        commands.push(Command::UnnestGroup(group.id()));
+        ui.close();
+    }
     if ui
         .button(format!(
             "{}  {}",

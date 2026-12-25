@@ -34,8 +34,8 @@ pub fn area(ui: &egui::Ui) -> egui::Rect {
 /// them on its left).
 ///
 /// Pinned tabs come first, small; a group's tabs follow its label, a line
-/// of its colour under them. `naming` is a group whose name is being typed
-/// in its label (a new one).
+/// of its colour under them (the innermost's, for groups in groups).
+/// `naming` is a group whose name is being typed in its label (a new one).
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
@@ -93,13 +93,11 @@ pub fn show(
                     // A newly active tab (a new one, Ctrl+Tab...) is scrolled
                     // into view, once: the user may scroll away from it.
                     let newly_active = newly_active(ui, session);
-                    let mut label_of = None;
                     for (index, tab) in session.tabs().iter().enumerate() {
                         let active = session.active_id() == Some(tab.id());
                         let group = tab.group().and_then(|g| session.group(g));
-                        if group.map(TabGroup::id) != label_of {
-                            label_of = group.map(TabGroup::id);
-                            if let Some(group) = group {
+                        for group in session.groups_starting_at(index) {
+                            if !session.is_group_hidden(group.id()) {
                                 let rect = group_label(ui, session, group, naming, commands);
                                 labels.push((group.id(), rect));
                             }
@@ -107,9 +105,7 @@ pub fn show(
                         // A collapsed group's tabs take no room (but the
                         // active one): dropped there, a tab goes after them.
                         // Nor do extensions' windows (shown floating).
-                        if (group.is_some_and(|g| g.collapsed) && !active)
-                            || hidden.contains(&tab.id())
-                        {
+                        if (session.is_hidden(tab.id()) && !active) || hidden.contains(&tab.id()) {
                             let x = ui.cursor().left();
                             rects.push(egui::Rect::from_x_y_ranges(x..=x, ui.min_rect().y_range()));
                             continue;
@@ -473,6 +469,7 @@ fn fixed_room(ui: &egui::Ui, session: &Session, naming: Option<GroupId>) -> f32 
     let labels: f32 = session
         .groups()
         .iter()
+        .filter(|g| !session.is_group_hidden(g.id()))
         .map(|g| label_room(ui, session, g, naming == Some(g.id())))
         .sum();
     pinned + labels
@@ -548,7 +545,7 @@ fn group_label(
     if response.clicked() {
         commands.push(Command::SetGroupCollapsed(group.id(), !group.collapsed));
     }
-    response.context_menu(|ui| group_menu(ui, group, commands));
+    response.context_menu(|ui| group_menu(ui, session, group, commands));
     ui.add_space(2.0);
     rect
 }

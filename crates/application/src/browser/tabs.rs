@@ -53,6 +53,21 @@ impl<E: WebEngine> Browser<E> {
         self.session.new_group(id)
     }
 
+    /// Puts tab `id` in a new group inside its own.
+    pub fn new_subgroup(&mut self, id: TabId) -> Option<GroupId> {
+        self.session.new_subgroup(id)
+    }
+
+    /// Moves `group` and all it has to the end of the group `into`.
+    pub fn nest_group(&mut self, group: GroupId, into: GroupId) {
+        self.session.nest_group(group, into);
+    }
+
+    /// Takes `group` out of the group it is in.
+    pub fn unnest_group(&mut self, group: GroupId) {
+        self.session.unnest_group(group);
+    }
+
     /// Moves tab `id` to the end of `group`.
     pub fn add_to_group(&mut self, id: TabId, group: GroupId) {
         self.session.add_to_group(id, group);
@@ -63,7 +78,7 @@ impl<E: WebEngine> Browser<E> {
         self.session.set_transient(id);
     }
 
-    /// Takes tab `id` out of its group.
+    /// Takes tab `id` out of its group (into the one around it, if any).
     pub fn remove_from_group(&mut self, id: TabId) {
         self.session.remove_from_group(id);
     }
@@ -133,7 +148,7 @@ impl<E: WebEngine> Browser<E> {
         }
     }
 
-    /// Closes every tab of `group`.
+    /// Closes every tab of `group`, and of the groups inside it.
     pub fn close_group(&mut self, group: GroupId) {
         let ids = self.session.group_tabs(group);
         self.close_tabs(&ids);

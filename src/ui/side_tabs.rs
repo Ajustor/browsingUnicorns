@@ -1,7 +1,8 @@
 //! The tabs in a column on the left (the other choice than the strip at
 //! the top, [`super::tab_strip`]): pinned tabs as icons at the top, then
-//! the tabs one per row, a group's under its header. Its right edge sets
-//! its width; folded, it shows the icons only.
+//! the tabs one per row, a group's under its header, as a tree: groups in
+//! groups are indented further. Its right edge sets its width; folded, it
+//! shows the icons only.
 
 use egui::{Color32, RichText, ScrollArea, Sense};
 use egui_phosphor::regular as icon;
@@ -23,8 +24,15 @@ const FOLDED_WIDTH: f32 = 52.0;
 const ROW_HEIGHT: f32 = 32.0;
 /// A pinned tab's icon, in its grid.
 const PINNED_SIZE: f32 = 36.0;
-/// A group's tabs, right of its colour.
-const GROUP_INDENT: f32 = 10.0;
+/// What a group holds, right of its header; deeper than [`MAX_LEVELS`], it
+/// is not indented further (room is kept for the titles).
+const GROUP_INDENT: f32 = 14.0;
+const MAX_LEVELS: usize = 5;
+/// The middle of a header's caret, from its left; the line of what the group
+/// holds goes down from it.
+const CARET_X: f32 = 8.0;
+/// Space above a header.
+const HEADER_GAP: f32 = 4.0;
 
 /// What the column shows, borrowed from the app for a frame.
 pub struct SideTabs<'a> {
@@ -187,25 +195,22 @@ fn list(
         ui.add_space(6.0);
     }
 
-    let mut header_of = None;
     for (index, tab) in session.tabs().iter().enumerate().skip(pinned) {
         let active = session.active_id() == Some(tab.id());
-        let group = tab.group().and_then(|g| session.group(g));
-        if group.map(TabGroup::id) != header_of {
-            header_of = group.map(TabGroup::id);
-            if let Some(group) = group {
+        for group in session.groups_starting_at(index) {
+            if !session.is_group_hidden(group.id()) {
                 let rect = group_header(ui, tabs, group, naming, commands);
                 headers.push((group.id(), rect));
             }
         }
         // A folded group's tabs take no room (but the active one), nor
         // extensions' windows.
-        if (group.is_some_and(|g| g.collapsed) && !active) || tabs.hidden.contains(&tab.id()) {
+        if (session.is_hidden(tab.id()) && !active) || tabs.hidden.contains(&tab.id()) {
             let y = ui.cursor().top();
             rects.push(egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), y..=y));
             continue;
         }
-        let response = tab_row(ui, tabs, tab, group, commands);
+        let response = tab_row(ui, tabs, tab, commands);
         track(index, tab, &response, &mut rects);
     }
 
@@ -247,15 +252,22 @@ fn tab_row(
     ui: &mut egui::Ui,
     tabs: &SideTabs<'_>,
     tab: &Tab,
-    group: Option<&TabGroup>,
     commands: &mut Vec<Command>,
 ) -> egui::Response {
     let active = tabs.session.active_id() == Some(tab.id());
     let text = tab_common::tab_ink(tab, active);
-    let (rect, response) = ui.allocate_exact_size(
+    let groups = tab
+        .group()
+        .map_or_else(Vec::new, |g| tabs.session.group_path(g));
+    let (row, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), ROW_HEIGHT),
         Sense::click_and_drag(),
     );
+    let mut rect = row;
+    if !tabs.folded {
+        tree_lines(ui, row, &groups, 0.0);
+        rect.min.x += indent(groups.len());
+    }
     paint_background(ui, rect, active, &response, tabs.chrome);
     // Shown beside the active tab (a split view).
     if tab_common::is_split_partner(tabs.session, tab) {
@@ -270,8 +282,8 @@ fn tab_row(
     {
         tab_common::split_mark(ui, rect);
     }
-    if let Some(group) = group {
-        // Its group's colour, down its left side.
+    if let Some(group) = groups.last().filter(|_| tabs.folded) {
+        // No room for the tree: its group's colour, down its left side.
         let bar = egui::Rect::from_min_size(rect.min + egui::vec2(1.0, 6.0), egui::vec2(3.0, 20.0));
         ui.painter()
             .rect_filled(bar, 2.0, theme::group_color(group.color));
@@ -282,8 +294,7 @@ fn tab_row(
         tab_actions(&response, tab, tabs.session, commands);
         return response;
     }
-    let indent = if group.is_some() { GROUP_INDENT } else { 0.0 };
-    let icon_at = egui::pos2(rect.left() + indent + 16.0, rect.center().y);
+    let icon_at = egui::pos2(rect.left() + 16.0, rect.center().y);
     tab_icon(ui, icon_at, tab, tabs.favicons, active, 14.0);
     // Right to left: the cross (hovered or active), the speaker, then the
     // title in what is left.
@@ -334,6 +345,25 @@ fn tab_row(
     );
     tab_actions(&response, tab, tabs.session, commands);
     response
+}
+
+/// How far right what is in `levels` groups starts.
+fn indent(levels: usize) -> f32 {
+    levels.min(MAX_LEVELS) as f32 * GROUP_INDENT
+}
+
+/// The tree's lines left of `row`: one per group it is in, in its colour,
+/// under that group's caret, up to `above` over the row.
+fn tree_lines(ui: &egui::Ui, row: egui::Rect, groups: &[&TabGroup], above: f32) {
+    // Over the gap between two rows, so that the lines have no holes.
+    let gap = ui.spacing().item_spacing.y;
+    for (level, group) in groups.iter().take(MAX_LEVELS).enumerate() {
+        ui.painter().vline(
+            row.left() + indent(level) + CARET_X,
+            row.top() - gap - above..=row.bottom(),
+            egui::Stroke::new(2.0_f32, theme::group_color(group.color).gamma_multiply(0.7)),
+        );
+    }
 }
 
 /// The active tab is the page's colour; a hovered one lighter.
@@ -413,13 +443,30 @@ fn group_header(
     commands: &mut Vec<Command>,
 ) -> egui::Rect {
     let color = theme::group_color(group.color);
-    ui.add_space(4.0);
+    // The groups it is in.
+    let mut around = tabs.session.group_path(group.id());
+    around.pop();
+    ui.add_space(HEADER_GAP);
     if *naming == Some(group.id()) && !tabs.folded {
-        return tab_common::name_field(ui, group, color, 3, None, naming, commands);
+        let field = ui
+            .horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.add_space(indent(around.len()));
+                tab_common::name_field(ui, group, color, 3, None, naming, commands)
+            })
+            .inner;
+        let row = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), field.y_range());
+        tree_lines(ui, row, &around, HEADER_GAP);
+        return field;
     }
     let height = if tabs.folded { 10.0 } else { 26.0 };
-    let (rect, response) =
+    let (row, response) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), height), Sense::click());
+    let mut rect = row;
+    if !tabs.folded {
+        tree_lines(ui, row, &around, HEADER_GAP);
+        rect.min.x += indent(around.len());
+    }
     let painter = ui.painter();
     if tabs.folded {
         // A bar of its colour.
@@ -434,7 +481,7 @@ fn group_header(
             icon::CARET_DOWN
         };
         painter.text(
-            egui::pos2(rect.left() + 10.0, rect.center().y),
+            egui::pos2(rect.left() + CARET_X, rect.center().y),
             egui::Align2::CENTER_CENTER,
             caret,
             egui::FontId::proportional(13.0),
@@ -473,8 +520,9 @@ fn group_header(
     if response.clicked() {
         commands.push(Command::SetGroupCollapsed(group.id(), !group.collapsed));
     }
-    response.context_menu(|ui| tab_common::group_menu(ui, group, commands));
-    rect
+    response.context_menu(|ui| tab_common::group_menu(ui, tabs.session, group, commands));
+    // The whole row, as what lights up under a dragged tab.
+    row
 }
 
 #[cfg(test)]
@@ -484,6 +532,15 @@ mod tests {
     /// One frame of the column, unfolded and 220 wide, shown in the
     /// window's root as the app does; what it asked for.
     fn frame(ctx: &egui::Context, events: Vec<egui::Event>) -> Vec<Command> {
+        frame_of(ctx, &Session::default(), &mut None, events)
+    }
+
+    fn frame_of(
+        ctx: &egui::Context,
+        session: &Session,
+        naming: &mut Option<GroupId>,
+        events: Vec<egui::Event>,
+    ) -> Vec<Command> {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -492,13 +549,12 @@ mod tests {
             events,
             ..Default::default()
         };
-        let (session, favicons, chrome) =
-            (Session::default(), Favicons::default(), theme::chrome());
+        let (favicons, chrome) = (Favicons::default(), theme::chrome());
         let mut commands = Vec::new();
         // No renderer takes the textures: dropped, or egui would panic.
         ctx.run_ui(input, |root| {
             let tabs = SideTabs {
-                session: &session,
+                session,
                 favicons: &favicons,
                 chrome: &chrome,
                 private: false,
@@ -506,11 +562,42 @@ mod tests {
                 folded: false,
                 hidden: &[],
             };
-            show(root, tabs, &mut None, &mut commands);
+            show(root, tabs, naming, &mut commands);
         })
         .textures_delta
         .clear();
         commands
+    }
+
+    #[test]
+    fn a_new_subgroup_is_named_in_the_tree() {
+        let ctx = egui::Context::default();
+        let mut session = Session::default();
+        let tab = session.open_tab();
+        session.new_group(tab);
+        let inner = session.new_subgroup(tab).unwrap();
+        let mut naming = Some(inner);
+        frame_of(&ctx, &session, &mut naming, Vec::new());
+        // One letter a frame: the field keeps its text and the keyboard.
+        for letter in ["A", "P", "I"] {
+            let typed = vec![egui::Event::Text(letter.into())];
+            frame_of(&ctx, &session, &mut naming, typed);
+        }
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let commands = frame_of(&ctx, &session, &mut naming, vec![enter]);
+        assert!(
+            commands
+                .iter()
+                .any(|c| matches!(c, Command::RenameGroup(g, n) if *g == inner && n == "API")),
+            "{commands:?}"
+        );
+        assert!(naming.is_none());
     }
 
     #[test]

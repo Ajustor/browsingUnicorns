@@ -25,6 +25,12 @@ messages! {
     fn unpin_tab() { en: "Unpin tab", fr: "Désépingler l’onglet" }
     /// Tab menu: put the tab in a new group.
     fn add_to_new_group() { en: "Add tab to new group", fr: "Ajouter l’onglet à un nouveau groupe" }
+    /// Tab menu: put the tab in a new group inside its own.
+    fn add_to_new_subgroup() { en: "Add tab to new subgroup", fr: "Ajouter l’onglet à un nouveau sous-groupe" }
+    /// Group menu: the submenu listing the groups it can go in.
+    fn nest_group() { en: "Move into group", fr: "Déplacer dans le groupe" }
+    /// Group menu: take the group out of the one it is in.
+    fn unnest_group() { en: "Move out of parent group", fr: "Sortir du groupe parent" }
     /// Tab menu: the submenu listing the groups.
     fn add_to_group() { en: "Add tab to group", fr: "Ajouter l’onglet au groupe" }
     /// Tab menu: take the tab out of its group.

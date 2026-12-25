@@ -44,7 +44,9 @@ pub struct SavedGroup {
     pub name: String,
     pub color: GroupColor,
     pub collapsed: bool,
-    /// Its tabs: indexes into the snapshot's tabs, side by side.
+    /// Its tabs, those of the groups inside it included: indexes into the
+    /// snapshot's tabs, side by side. A group comes before the groups inside
+    /// it, whose ranges are within its own.
     pub tabs: Range<usize>,
 }
 
@@ -56,9 +58,10 @@ impl SessionSnapshot {
 
 /// The open tabs of a window and which one is shown.
 ///
-/// The pinned tabs come first; the tabs of a group are side by side, and a
-/// group has at least one tab. A split's two tabs follow each other, in the
-/// same group and pinned alike; a tab is in one split at most.
+/// The pinned tabs come first; the tabs of a group, those of the groups
+/// inside it included, are side by side, and there is at least one. A tab's
+/// own group is the innermost it is in. A split's two tabs follow each other,
+/// in the same group and pinned alike; a tab is in one split at most.
 #[derive(Debug, Clone, Default)]
 pub struct Session {
     tabs: Vec<Tab>,
@@ -217,32 +220,133 @@ impl Session {
         self.tabs.insert(to, tab);
     }
 
-    /// The group the tab at `index` belongs to once there: the one around
-    /// it, else its own if it is still next to (or without) its other tabs.
+    /// The group the tab at `index` belongs to once there: its own if it is
+    /// still next to its other tabs, else the innermost of those holding it
+    /// that it is still next to, else the innermost one around it. A
+    /// group's only tab takes its group along, unless dropped inside another.
     fn settle(&mut self, index: usize) {
-        let group_at = |i: Option<usize>| i.and_then(|i| self.tabs.get(i)).and_then(Tab::group);
-        let left = group_at(index.checked_sub(1));
-        let right = group_at(Some(index + 1));
+        let path_at = |i: Option<usize>| {
+            i.and_then(|i| self.tabs.get(i))
+                .and_then(Tab::group)
+                .map_or_else(Vec::new, |g| self.path_ids(g))
+        };
+        let left = path_at(index.checked_sub(1));
+        let right = path_at(Some(index + 1));
+        let around = left
+            .iter()
+            .zip(&right)
+            .take_while(|(l, r)| l == r)
+            .last()
+            .map(|(&g, _)| g);
+        // The groups a tab may be in there: the one around it, and those
+        // inside that one which end or start there.
+        let fits = |g: Option<GroupId>| match g {
+            None => around.is_none(),
+            Some(g) => {
+                (left.contains(&g) || right.contains(&g))
+                    && around.is_none_or(|a| self.path_ids(g).contains(&a))
+            }
+        };
         let own = self.tabs[index].group;
-        let alone = |g: GroupId| {
-            self.tabs
-                .iter()
-                .enumerate()
-                .all(|(i, t)| i == index || t.group != Some(g))
-        };
-        let group = if left.is_some() && left == right {
-            left
-        } else {
-            own.filter(|&g| left == Some(g) || right == Some(g) || alone(g))
-        };
-        self.tabs[index].group = group;
+        if fits(own) {
+            return;
+        }
+        // The outermost of its groups it is the only tab of.
+        let alone = own.and_then(|own| {
+            self.path_ids(own).into_iter().find(|&g| {
+                self.tabs
+                    .iter()
+                    .enumerate()
+                    .all(|(i, t)| i == index || !self.is_within(t.group, g))
+            })
+        });
+        if let Some(alone) = alone {
+            if fits(self.group(alone).and_then(TabGroup::parent)) {
+                return;
+            }
+            if around.is_none() {
+                self.set_parent(alone, None);
+                return;
+            }
+        }
+        // Out of its group, but maybe still in one that holds it.
+        self.tabs[index].group = own
+            .and_then(|own| self.path_ids(own).into_iter().rfind(|&g| fits(Some(g))))
+            .or(around);
     }
 
-    /// Forgets the groups left without tabs.
+    /// Forgets the groups left without tabs, in them or in the groups inside.
     fn prune_groups(&mut self) {
-        let tabs = &self.tabs;
-        self.groups
-            .retain(|g| tabs.iter().any(|t| t.group == Some(g.id())));
+        let used: Vec<GroupId> = self
+            .groups
+            .iter()
+            .map(TabGroup::id)
+            .filter(|&g| self.group_range(g).is_some())
+            .collect();
+        self.groups.retain(|g| used.contains(&g.id()));
+    }
+
+    /// The groups `id` is in, outermost first, itself last.
+    pub fn group_path(&self, id: GroupId) -> Vec<&TabGroup> {
+        let mut path = Vec::new();
+        let mut next = self.group(id);
+        while let Some(group) = next {
+            path.push(group);
+            next = group.parent.and_then(|p| self.group(p));
+        }
+        path.reverse();
+        path
+    }
+
+    fn path_ids(&self, id: GroupId) -> Vec<GroupId> {
+        self.group_path(id).iter().map(|g| g.id()).collect()
+    }
+
+    /// Whether `group` is `outer` or inside it.
+    fn is_within(&self, group: Option<GroupId>, outer: GroupId) -> bool {
+        group.is_some_and(|g| self.group_path(g).iter().any(|g| g.id() == outer))
+    }
+
+    /// Where the tabs of `id` are, those of the groups inside it included.
+    fn group_range(&self, id: GroupId) -> Option<Range<usize>> {
+        let within = |t: &Tab| self.is_within(t.group, id);
+        let first = self.tabs.iter().position(within)?;
+        let last = self.tabs.iter().rposition(within)?;
+        Some(first..last + 1)
+    }
+
+    /// The groups whose first tab is the one at `index`, outermost first:
+    /// their labels go before it.
+    pub fn groups_starting_at(&self, index: usize) -> Vec<&TabGroup> {
+        let group_at = |i: usize| self.tabs.get(i).and_then(Tab::group);
+        let Some(group) = group_at(index) else {
+            return Vec::new();
+        };
+        let before = index.checked_sub(1).and_then(group_at);
+        let mut path = self.group_path(group);
+        path.retain(|g| !self.is_within(before, g.id()));
+        path
+    }
+
+    /// The groups as they show: in the order of their tabs, each before the
+    /// groups inside it.
+    pub fn groups_in_order(&self) -> Vec<&TabGroup> {
+        (0..self.tabs.len())
+            .flat_map(|i| self.groups_starting_at(i))
+            .collect()
+    }
+
+    /// Whether the label of `id` is out of sight, in a collapsed group.
+    pub fn is_group_hidden(&self, id: GroupId) -> bool {
+        self.group_path(id)
+            .iter()
+            .any(|g| g.collapsed && g.id() != id)
+    }
+
+    fn set_parent(&mut self, id: GroupId, parent: Option<GroupId>) {
+        if let Some(group) = self.group_mut(id) {
+            group.parent = parent;
+        }
     }
 
     /// How many tabs are pinned (the first ones).
@@ -290,59 +394,71 @@ impl Session {
         Some(&mut self.groups[index])
     }
 
-    /// The tabs of a group, in order.
+    /// The tabs of a group, in order, those of the groups inside it included.
     pub fn group_tabs(&self, id: GroupId) -> Vec<TabId> {
-        self.tabs
-            .iter()
-            .filter(|t| t.group == Some(id))
-            .map(Tab::id)
-            .collect()
+        self.group_range(id)
+            .map(|range| self.tabs[range].iter().map(Tab::id).collect())
+            .unwrap_or_default()
+    }
+
+    /// An empty group in `parent`: the caller puts its first tab in it.
+    fn create_group(&mut self, parent: Option<GroupId>) -> GroupId {
+        self.touch();
+        self.next_group += 1;
+        let id = GroupId::new(self.next_group);
+        let color = GroupColor::next(self.groups.iter().map(|g| g.color));
+        let mut group = TabGroup::new(id, color);
+        group.parent = parent;
+        self.groups.push(group);
+        id
     }
 
     /// Puts `id` in a new group of its own, where it is (unpinned, and out
-    /// of its group first). `None` when `id` is not open.
+    /// of its groups first). `None` when `id` is not open.
     pub fn new_group(&mut self, id: TabId) -> Option<GroupId> {
         self.position(id)?;
-        self.touch();
         self.set_pinned(id, false);
-        self.remove_from_group(id);
-        self.next_group += 1;
-        let group = GroupId::new(self.next_group);
-        let color = GroupColor::next(self.groups.iter().map(|g| g.color));
-        self.groups.push(TabGroup::new(group, color));
+        while self.remove_from_group(id) {}
+        let group = self.create_group(None);
         let index = self.position(id)?;
         self.tabs[index].group = Some(group);
         self.prune_splits();
         Some(group)
     }
 
+    /// Puts `id` in a new group inside the one it is in, where it is. `None`
+    /// when it is in no group.
+    pub fn new_subgroup(&mut self, id: TabId) -> Option<GroupId> {
+        let index = self.position(id)?;
+        let parent = self.tabs[index].group?;
+        let group = self.create_group(Some(parent));
+        self.tabs[index].group = Some(group);
+        self.prune_splits();
+        // Its label is where it is named: in sight.
+        self.reveal(id);
+        Some(group)
+    }
+
     /// Moves `id` to the end of `group`. Returns whether it changed.
     pub fn add_to_group(&mut self, id: TabId, group: GroupId) -> bool {
-        let Some(index) = self.position(id) else {
-            return false;
-        };
-        if self.group(group).is_none() || self.tabs[index].group == Some(group) {
+        if self.group(group).is_none() || self.tab(id).is_none_or(|t| t.group == Some(group)) {
             return false;
         }
         self.touch();
         self.set_pinned(id, false);
-        self.remove_from_group(id);
-        let Some(from) = self.position(id) else {
+        let (Some(from), Some(range)) = (self.position(id), self.group_range(group)) else {
             return false;
         };
-        let Some(last) = self.tabs.iter().rposition(|t| t.group == Some(group)) else {
-            return false;
-        };
-        let to = if from > last { last + 1 } else { last };
         self.tabs[from].group = Some(group);
         self.tabs[from].opener = None;
-        self.shift(from, to);
+        self.shift_block(from..from + 1, range.end);
+        self.prune_groups();
         self.prune_splits();
         true
     }
 
-    /// Takes `id` out of its group, right after it. Returns whether it was
-    /// in one.
+    /// Takes `id` out of its group, right after it: into the group around
+    /// it, if any. Returns whether it was in one.
     pub fn remove_from_group(&mut self, id: TabId) -> bool {
         let Some(from) = self.position(id) else {
             return false;
@@ -351,30 +467,81 @@ impl Session {
             return false;
         };
         self.touch();
-        let last = self
-            .tabs
-            .iter()
-            .rposition(|t| t.group == Some(group))
-            .unwrap_or(from);
-        self.tabs[from].group = None;
+        let end = self.group_range(group).map_or(from + 1, |r| r.end);
+        self.tabs[from].group = self.group(group).and_then(TabGroup::parent);
         self.tabs[from].opener = None;
-        self.shift(from, last);
+        self.shift_block(from..from + 1, end);
         self.prune_groups();
         self.prune_splits();
         true
     }
 
-    /// Takes all the tabs of `group` out of it, where they are.
-    pub fn ungroup(&mut self, group: GroupId) -> bool {
-        let known = self.group(group).is_some();
-        if known {
-            self.touch();
+    /// Moves the tabs of `block` to the gap before index `to` (as it is
+    /// before the move), out of `block`.
+    fn shift_block(&mut self, block: Range<usize>, to: usize) {
+        let len = block.len();
+        if to >= block.end {
+            self.tabs[block.start..to].rotate_left(len);
+        } else {
+            self.tabs[to..block.end].rotate_right(len);
         }
+    }
+
+    /// Whether `group` can move to the end of `into`: not inside itself, nor
+    /// already right in it.
+    pub fn can_nest(&self, group: GroupId, into: GroupId) -> bool {
+        self.group(into).is_some()
+            && !self.is_within(Some(into), group)
+            && self.group(group).is_some_and(|g| g.parent() != Some(into))
+    }
+
+    /// Moves `group`, with all it has, to the end of the group `into`.
+    /// Returns whether it changed.
+    pub fn nest_group(&mut self, group: GroupId, into: GroupId) -> bool {
+        self.can_nest(group, into) && self.move_group(group, into, Some(into))
+    }
+
+    /// Takes `group`, with all it has, out of the group it is in, right
+    /// after it. Returns whether it was in one.
+    pub fn unnest_group(&mut self, group: GroupId) -> bool {
+        let Some(parent) = self.group(group).and_then(TabGroup::parent) else {
+            return false;
+        };
+        let around = self.group(parent).and_then(TabGroup::parent);
+        self.move_group(group, parent, around)
+    }
+
+    /// Moves `group` after the last tab of `after`, inside `parent`.
+    fn move_group(&mut self, group: GroupId, after: GroupId, parent: Option<GroupId>) -> bool {
+        let (Some(block), Some(target)) = (self.group_range(group), self.group_range(after)) else {
+            return false;
+        };
+        self.set_parent(group, parent);
+        for tab in &mut self.tabs[block.clone()] {
+            // Placed by hand: no longer in their openers' series.
+            tab.opener = None;
+        }
+        self.shift_block(block, target.end);
+        self.prune_groups();
+        self.prune_splits();
+        true
+    }
+
+    /// Takes all the tabs and groups of `group` out of it, where they are:
+    /// into the group around it, if any.
+    pub fn ungroup(&mut self, group: GroupId) -> bool {
+        let Some(parent) = self.group(group).map(TabGroup::parent) else {
+            return false;
+        };
+        self.touch();
         for tab in self.tabs.iter_mut().filter(|t| t.group == Some(group)) {
-            tab.group = None;
+            tab.group = parent;
+        }
+        for inner in self.groups.iter_mut().filter(|g| g.parent == Some(group)) {
+            inner.parent = parent;
         }
         self.prune_groups();
-        known
+        true
     }
 
     pub fn rename_group(&mut self, group: GroupId, name: &str) -> bool {
@@ -394,12 +561,12 @@ impl Session {
         if self.group(group).is_none() {
             return false;
         }
-        if collapsed && self.active().and_then(Tab::group) == Some(group) {
+        if collapsed && self.is_within(self.active().and_then(Tab::group), group) {
             let index = self.active.and_then(|a| self.position(a)).unwrap_or(0);
             let outside = self.tabs[index..]
                 .iter()
                 .chain(self.tabs[..index].iter().rev())
-                .find(|t| t.group != Some(group))
+                .find(|t| !self.is_within(t.group, group))
                 .map(Tab::id);
             match outside {
                 Some(id) => self.active = Some(id),
@@ -416,17 +583,20 @@ impl Session {
     pub fn is_hidden(&self, id: TabId) -> bool {
         self.tab(id)
             .and_then(Tab::group)
-            .and_then(|g| self.group(g))
-            .is_some_and(|g| g.collapsed)
+            .is_some_and(|g| self.group_path(g).iter().any(|g| g.collapsed))
     }
 
-    /// Expands the group of `id`, if collapsed: it is being shown.
+    /// Expands the groups of `id` that are collapsed: it is being shown.
     fn reveal(&mut self, id: TabId) {
-        if let Some(group) = self.tab(id).and_then(Tab::group)
-            && self.group(group).is_some_and(|g| g.collapsed)
-            && let Some(g) = self.group_mut(group)
-        {
-            g.collapsed = false;
+        let Some(group) = self.tab(id).and_then(Tab::group) else {
+            return;
+        };
+        for id in self.path_ids(group) {
+            if self.group(id).is_some_and(|g| g.collapsed)
+                && let Some(g) = self.group_mut(id)
+            {
+                g.collapsed = false;
+            }
         }
     }
 
@@ -436,24 +606,29 @@ impl Session {
         for &id in ids.iter().take(snapshot.pinned) {
             self.set_pinned(id, true);
         }
+        // The groups restored, with their places in `ids`.
+        let mut placed: Vec<(Range<usize>, GroupId)> = Vec::new();
         for saved in &snapshot.groups {
             // Read from disk: a range past the tabs (`0..usize::MAX`) would
             // not end.
             let end = saved.tabs.end.min(ids.len());
-            let members: Vec<TabId> = ids[saved.tabs.start.min(end)..end]
-                .iter()
-                .copied()
-                .filter(|&id| self.tab(id).is_some_and(|t| !t.pinned))
-                .collect();
-            let Some((&first, rest)) = members.split_first() else {
+            // Pinned tabs are in no group.
+            let range = saved.tabs.start.max(snapshot.pinned)..end;
+            // Inside the groups before it, or apart from them; a file that
+            // says otherwise is wrong.
+            let apart = |r: &Range<usize>| r.end <= range.start || range.end <= r.start;
+            let inside = |r: &Range<usize>| r.start <= range.start && range.end <= r.end;
+            if range.is_empty() || !placed.iter().all(|(r, _)| apart(r) || inside(r)) {
                 continue;
-            };
-            let Some(group) = self.new_group(first) else {
-                continue;
-            };
-            for &id in rest {
-                self.add_to_group(id, group);
             }
+            let parent = placed.iter().rfind(|(r, _)| inside(r)).map(|&(_, g)| g);
+            let group = self.create_group(parent);
+            for &id in &ids[range.clone()] {
+                if let Some(index) = self.position(id) {
+                    self.tabs[index].group = Some(group);
+                }
+            }
+            placed.push((range, group));
             if let Some(g) = self.group_mut(group) {
                 g.name = saved.name.clone();
                 g.color = saved.color;
@@ -514,7 +689,8 @@ impl Session {
     /// anything yet, and private ones, are left out.
     pub fn snapshot(&self) -> SessionSnapshot {
         let mut snapshot = SessionSnapshot::default();
-        let mut last_group = None;
+        // The groups of `snapshot.groups`, side by side with it.
+        let mut groups: Vec<GroupId> = Vec::new();
         // Where each saved tab is in the snapshot.
         let mut saved = Vec::new();
         for tab in self.tabs.iter().filter(|t| !t.is_private() && !t.transient) {
@@ -529,22 +705,19 @@ impl Session {
             if tab.pinned {
                 snapshot.pinned += 1;
             }
-            match tab.group.and_then(|g| self.group(g)) {
-                Some(group) if last_group == Some(group.id()) => {
-                    if let Some(saved) = snapshot.groups.last_mut() {
-                        saved.tabs.end = index + 1;
-                    }
+            let path = tab.group.map_or_else(Vec::new, |g| self.group_path(g));
+            for group in path {
+                if let Some(at) = groups.iter().position(|&g| g == group.id()) {
+                    snapshot.groups[at].tabs.end = index + 1;
+                    continue;
                 }
-                Some(group) => {
-                    snapshot.groups.push(SavedGroup {
-                        name: group.name.clone(),
-                        color: group.color,
-                        collapsed: group.collapsed,
-                        tabs: index..index + 1,
-                    });
-                    last_group = Some(group.id());
-                }
-                None => last_group = None,
+                groups.push(group.id());
+                snapshot.groups.push(SavedGroup {
+                    name: group.name.clone(),
+                    color: group.color,
+                    collapsed: group.collapsed,
+                    tabs: index..index + 1,
+                });
             }
             snapshot.tabs.push(address.clone());
             snapshot.titles.push(tab.title().to_owned());
@@ -1027,6 +1200,298 @@ mod tests {
         assert_eq!(restored.groups()[0].name, "Work");
     }
 
+    /// What nested groups must always satisfy; saved and restored, they are
+    /// the same.
+    fn check(s: &Session) {
+        for g in s.groups() {
+            assert!(g.parent().is_none_or(|p| s.group(p).is_some()), "{g:?}");
+            let range = s.group_range(g.id()).expect("a group without tabs");
+            assert!(
+                s.tabs()[range].iter().all(|t| s.is_within(t.group, g.id())),
+                "{g:?} is not in one piece"
+            );
+        }
+        assert_eq!(s.groups_in_order().len(), s.groups().len());
+        let snap = s.snapshot();
+        assert_eq!(snap.tabs.len(), s.len(), "every tab has a page");
+        let mut restored = Session::new();
+        let ids: Vec<TabId> = snap
+            .tabs
+            .iter()
+            .map(|address| {
+                let id = restored.open_tab();
+                restored.tab_mut(id).unwrap().load_started(address.clone());
+                id
+            })
+            .collect();
+        if let Some(active) = snap.active {
+            restored.active = Some(ids[active]);
+        }
+        restored.restore_layout(&ids, &snap);
+        assert_eq!(restored.snapshot(), snap);
+    }
+
+    /// Seven tabs: 0, A[1, B[2, 3], 4], 5, 6.
+    fn nested() -> (Session, Vec<TabId>, GroupId, GroupId) {
+        let mut s = Session::new();
+        let t = open(&mut s, 7);
+        for (i, &id) in t.iter().enumerate() {
+            let page = WebAddress::parse(&format!("https://x.com/{i}")).unwrap();
+            s.tab_mut(id).unwrap().load_started(page);
+        }
+        let a = s.new_group(t[1]).unwrap();
+        for &id in &t[2..5] {
+            s.add_to_group(id, a);
+        }
+        let b = s.new_subgroup(t[2]).unwrap();
+        s.add_to_group(t[3], b);
+        assert_eq!(order(&s), t, "nothing had to move");
+        check(&s);
+        (s, t, a, b)
+    }
+
+    #[test]
+    fn a_group_holds_the_tabs_of_the_groups_inside_it() {
+        let (mut s, t, a, b) = nested();
+        assert_eq!(s.group_tabs(a), t[1..5]);
+        assert_eq!(s.group_tabs(b), t[2..4]);
+        assert_eq!(s.group(b).unwrap().parent(), Some(a));
+        let starting = |s: &Session, i| -> Vec<GroupId> {
+            s.groups_starting_at(i).iter().map(|g| g.id()).collect()
+        };
+        assert_eq!(starting(&s, 1), [a]);
+        assert_eq!(starting(&s, 2), [b]);
+        assert!(starting(&s, 4).is_empty(), "back in A: no second label");
+        // No tab right in A: both labels go before B's first tab.
+        s.close_tab(t[1]);
+        s.close_tab(t[4]);
+        check(&s);
+        assert_eq!(starting(&s, 1), [a, b]);
+        // Its last tabs gone, both are.
+        s.close_tab(t[2]);
+        s.close_tab(t[3]);
+        assert!(s.groups().is_empty());
+        assert!(s.new_subgroup(t[0]).is_none(), "in no group");
+    }
+
+    #[test]
+    fn tabs_leave_nested_groups_one_level_at_a_time() {
+        let (mut s, t, a, b) = nested();
+        s.remove_from_group(t[2]);
+        check(&s);
+        assert_eq!(order(&s), [t[0], t[1], t[3], t[2], t[4], t[5], t[6]]);
+        assert_eq!(group_of(&s, t[2]), Some(a));
+        s.remove_from_group(t[2]);
+        check(&s);
+        assert_eq!(group_of(&s, t[2]), None);
+        // A new group is out of all of them.
+        let c = s.new_group(t[3]).unwrap();
+        check(&s);
+        assert_eq!(s.group(c).unwrap().parent(), None);
+        assert!(s.group(b).is_none());
+    }
+
+    #[test]
+    fn ungrouping_leaves_what_it_had_in_the_group_around() {
+        let (mut s, t, a, b) = nested();
+        let mut inner = s.clone();
+        assert!(inner.ungroup(b));
+        check(&inner);
+        assert_eq!(group_of(&inner, t[2]), Some(a));
+        assert!(s.ungroup(a));
+        check(&s);
+        assert_eq!(s.group(b).unwrap().parent(), None);
+        assert_eq!(group_of(&s, t[1]), None);
+        assert_eq!(group_of(&s, t[2]), Some(b));
+        assert_eq!(order(&s), t);
+    }
+
+    #[test]
+    fn groups_move_into_and_out_of_others() {
+        let (mut s, t, a, b) = nested();
+        let c = s.new_group(t[5]).unwrap();
+        s.add_to_group(t[6], c);
+        assert!(!s.nest_group(a, b), "inside itself");
+        assert!(!s.nest_group(a, a));
+        assert!(!s.nest_group(b, a), "already there");
+        assert!(s.nest_group(c, b));
+        check(&s);
+        assert_eq!(s.group_tabs(b), [t[2], t[3], t[5], t[6]]);
+        assert_eq!(order(&s)[6], t[4]);
+        // Out one level, then another.
+        assert!(s.unnest_group(c));
+        check(&s);
+        assert_eq!(s.group(c).unwrap().parent(), Some(a));
+        assert!(s.unnest_group(c));
+        check(&s);
+        assert_eq!(order(&s), t);
+        assert!(!s.unnest_group(c));
+        // Leftwards: C before A, into it.
+        s.move_tab(t[0], 6);
+        assert!(s.nest_group(a, c));
+        check(&s);
+        assert_eq!(s.group_path(b).len(), 3);
+        // A group left with nothing goes.
+        let d = s.new_group(t[0]).unwrap();
+        let e = s.new_subgroup(t[0]).unwrap();
+        assert!(s.unnest_group(e));
+        check(&s);
+        assert!(s.group(d).is_none());
+    }
+
+    #[test]
+    fn a_dropped_tab_joins_the_innermost_group_around_it() {
+        let (s, t, a, b) = nested();
+        let moved = |i: usize, to: usize| {
+            let mut s = s.clone();
+            s.move_tab(t[i], to);
+            check(&s);
+            group_of(&s, t[i])
+        };
+        assert_eq!(moved(6, 3), Some(b), "between B's tabs");
+        assert_eq!(moved(6, 2), Some(a), "between A's and B's");
+        assert_eq!(moved(6, 4), Some(a));
+        assert_eq!(moved(6, 1), None, "at the edge of A");
+        assert_eq!(moved(2, 3), Some(b), "still in B");
+        assert_eq!(moved(2, 4), Some(a), "out of B, in A");
+        assert_eq!(moved(2, 6), None);
+        assert_eq!(moved(1, 2), Some(b));
+        // Every tab, everywhere: the groups stay in one piece.
+        for i in 0..7 {
+            for to in 0..7 {
+                moved(i, to);
+            }
+        }
+    }
+
+    #[test]
+    fn a_nested_groups_only_tab_takes_it_along() {
+        let (mut s, t, a, b) = nested();
+        s.remove_from_group(t[2]);
+        // B[3] moves within A, then out of it.
+        s.move_tab(t[3], 3);
+        check(&s);
+        assert_eq!(group_of(&s, t[3]), Some(b));
+        assert_eq!(s.group(b).unwrap().parent(), Some(a));
+        s.move_tab(t[3], 6);
+        check(&s);
+        assert_eq!(group_of(&s, t[3]), Some(b));
+        assert_eq!(s.group(b).unwrap().parent(), None);
+    }
+
+    #[test]
+    fn collapsing_a_group_hides_the_groups_inside_it() {
+        let (mut s, t, a, b) = nested();
+        s.activate(t[3]);
+        assert!(s.set_group_collapsed(b, true));
+        assert_eq!(s.active_id(), Some(t[4]), "the nearest out of B");
+        assert!(!s.is_group_hidden(b));
+        assert!(s.set_group_collapsed(a, true));
+        assert_eq!(s.active_id(), Some(t[5]));
+        assert!(s.is_group_hidden(b));
+        assert!(!s.is_group_hidden(a));
+        assert!(s.is_hidden(t[2]) && s.is_hidden(t[4]));
+        check(&s);
+        // Shown again: every group around it opens.
+        s.activate(t[2]);
+        assert!(!s.is_hidden(t[2]));
+        assert!(s.groups().iter().all(|g| !g.collapsed));
+    }
+
+    #[test]
+    fn whatever_happens_nested_groups_stay_in_one_piece() {
+        let (mut s, ..) = nested();
+        let mut seed = 42_u64;
+        let mut pick = |n: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % n
+        };
+        let mut deepest = 0;
+        for step in 0..3000 {
+            let (tab, other) = (s.tabs()[pick(s.len())].id(), s.tabs()[pick(s.len())].id());
+            let groups: Vec<GroupId> = s.groups().iter().map(TabGroup::id).collect();
+            let group = (!groups.is_empty()).then(|| groups[pick(groups.len())]);
+            let into = (!groups.is_empty()).then(|| groups[pick(groups.len())]);
+            let what = pick(14);
+            match (what, group, into) {
+                (0, ..) if s.len() > 5 => {
+                    s.close_tab(tab);
+                }
+                (1, ..) if s.len() < 14 => {
+                    let id = s.open_tab_from(tab).unwrap();
+                    let page = WebAddress::parse(&format!("https://x.com/n{step}")).unwrap();
+                    s.tab_mut(id).unwrap().load_started(page);
+                }
+                (2, ..) => {
+                    s.set_pinned(tab, pick(4) == 0);
+                }
+                (3, ..) => {
+                    s.split(tab, other);
+                }
+                (4, ..) => {
+                    s.unsplit(tab);
+                }
+                (5, ..) => {
+                    s.new_group(tab);
+                }
+                (6, ..) => {
+                    s.new_subgroup(tab);
+                }
+                (7, ..) => {
+                    s.remove_from_group(tab);
+                }
+                (8, Some(g), _) => {
+                    s.add_to_group(tab, g);
+                }
+                (9, Some(g), Some(into)) => {
+                    s.nest_group(g, into);
+                }
+                (10, Some(g), _) => {
+                    s.unnest_group(g);
+                }
+                (11, Some(g), _) if pick(3) == 0 => {
+                    s.ungroup(g);
+                }
+                (12, Some(g), _) => {
+                    s.set_group_collapsed(g, pick(2) == 0);
+                }
+                _ => {
+                    s.move_tab(tab, pick(s.len()));
+                }
+            }
+            check(&s);
+            let pinned = s.pinned_count();
+            assert!(s.tabs()[pinned..].iter().all(|t| !t.pinned), "step {step}");
+            deepest = groups
+                .iter()
+                .map(|&g| s.group_path(g).len())
+                .fold(deepest, usize::max);
+        }
+        assert!(deepest >= 3, "deep enough to mean something: {deepest}");
+    }
+
+    #[test]
+    fn saved_groups_that_overlap_are_left_out() {
+        let mut s = Session::new();
+        let ids = open(&mut s, 4);
+        let group = |tabs| SavedGroup {
+            name: String::new(),
+            color: GroupColor::Blue,
+            collapsed: false,
+            tabs,
+        };
+        let snapshot = SessionSnapshot {
+            // The second across the first's end, the third around it.
+            groups: vec![group(1..3), group(2..4), group(0..4), group(1..3)],
+            ..SessionSnapshot::default()
+        };
+        s.restore_layout(&ids, &snapshot);
+        assert_eq!(s.groups().len(), 2);
+        assert_eq!(s.group_path(s.groups()[1].id()).len(), 2);
+    }
+
     fn order(s: &Session) -> Vec<TabId> {
         s.tabs().iter().map(Tab::id).collect()
     }
@@ -1210,6 +1675,19 @@ mod tests {
         });
         changes("expand", &mut s, &|s| {
             s.set_group_collapsed(group, false);
+        });
+        changes("subgroup", &mut s, &|s| {
+            s.new_subgroup(t[2]);
+        });
+        let inner = s.tab(t[2]).unwrap().group().unwrap();
+        changes("out of the group around", &mut s, &|s| {
+            s.unnest_group(inner);
+        });
+        changes("into a group", &mut s, &|s| {
+            s.nest_group(inner, group);
+        });
+        changes("back in the group around", &mut s, &|s| {
+            s.ungroup(inner);
         });
         changes("out of group", &mut s, &|s| {
             s.remove_from_group(t[2]);
