@@ -1,0 +1,41 @@
+# Posé par Release Hub : annonce chaque release publiée sur Discord,
+# avec les images jointes à la release (png, jpg, webp, gif, avif) en captures.
+# Variables du dépôt : RELEASE_HUB_URL, RELEASE_HUB_PROJECT — secret : RELEASE_HUB_KEY.
+name: Annonce Discord (Release Hub)
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  annonce:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer les captures jointes à la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mkdir -p captures
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir captures \
+            --pattern '*.png' --pattern '*.jpg' --pattern '*.jpeg' --pattern '*.webp' \
+            --pattern '*.gif' --pattern '*.avif' || echo "Aucune capture jointe à la release."
+
+      - name: Envoi au Release Hub
+        env:
+          HUB_URL: ${{ vars.RELEASE_HUB_URL }}
+          HUB_KEY: ${{ secrets.RELEASE_HUB_KEY }}
+          PROJECT: ${{ vars.RELEASE_HUB_PROJECT }}
+          VERSION: ${{ github.event.release.tag_name }}
+          TITLE: ${{ github.event.release.name }}
+          NOTES: ${{ github.event.release.body }}
+        run: |
+          set -- ; for f in captures/*; do [ -f "$f" ] && set -- "$@" -F "files[]=@$f"; done
+          curl -fsS --retry 3 "$HUB_URL/api/webhooks/ingest" "$@" \
+            -H "x-api-key: $HUB_KEY" \
+            --form-string "project_slug=$PROJECT" \
+            --form-string kind=release \
+            --form-string "version=$VERSION" \
+            --form-string "commit_sha=$GITHUB_SHA" \
+            --form-string "title=${TITLE:-$VERSION}" \
+            --form-string "changelog=$(printf '%s' "$NOTES" | head -c 20000)"
