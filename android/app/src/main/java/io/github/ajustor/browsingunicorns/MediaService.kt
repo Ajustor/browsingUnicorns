@@ -40,6 +40,9 @@ class MediaService : Service() {
             Log.w(TAG, "foreground refused", e)
             stopSelf()
         }
+        if (starting > 0) starting--
+        // What played stopped before the service was up (see stop()).
+        if (!wanted && starting == 0) stopSelf()
         // Killed by Android: not started again (the page is gone with it).
         return START_NOT_STICKY
     }
@@ -88,18 +91,33 @@ class MediaService : Service() {
         /** What the notification's pause button does (WebViews sets it). */
         var onPause: () -> Unit = {}
 
+        /** Something plays: the service is to stay. */
+        private var wanted = false
+
+        /** Starts asked for, that [onStartCommand] hasn't seen yet. */
+        private var starting = 0
+
         /** Shows (or updates) the notification of a tab playing [title]. */
         fun start(context: Context, title: String?) {
             val intent = Intent(context, MediaService::class.java).putExtra(EXTRA_TITLE, title)
+            wanted = true
             try {
                 context.startForegroundService(intent)
+                starting++
             } catch (e: Exception) {
                 // From the background (Android 12+): refused.
                 Log.w(TAG, "start refused", e)
             }
         }
 
+        /**
+         * Nothing plays any more. A service still starting stops by itself
+         * once in the foreground: Android ends the whole app when one asked
+         * for with startForegroundService stops before (a short sound).
+         */
         fun stop(context: Context) {
+            wanted = false
+            if (starting > 0) return
             context.stopService(Intent(context, MediaService::class.java))
         }
     }

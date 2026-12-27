@@ -135,6 +135,7 @@ fun App(c: BrowserController) {
             c.popup?.let { ExtensionPopup(c, it) }
             c.popupWindow?.let { androidx.compose.runtime.key(it) { PopupWindowDialog(c, it) } }
             c.fullscreen?.let { FullscreenView(it) }
+            if (c.stuck) StuckPageDialog(c)
             c.crashReport?.let { CrashReportDialog(c, it) }
         }
     }
@@ -171,8 +172,8 @@ private fun BrowserScreen(c: BrowserController) {
                 modifier = Modifier.fillMaxSize(),
             )
             PullIndicator(c.pull, c.views.pullDistance)
-            // The page crashed (or Android killed it): said, not reloaded
-            // behind the user's back.
+            // The page crashed: said, not reloaded behind the user's back
+            // (one Android killed for memory is, by WebViews).
             if (c.state.activeCrashed) CrashedPage(onReload = { c.act { reload() } })
         }
         CredentialBanner(c)
@@ -867,6 +868,22 @@ private fun FullscreenView(view: android.view.View) {
     androidx.compose.ui.viewinterop.AndroidView(
         factory = { view.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } },
         modifier = Modifier.fillMaxSize().background(Color.Black),
+    )
+}
+
+/** The page doesn't answer any more: wait for it, or stop it. */
+@Composable
+private fun StuckPageDialog(c: BrowserController) {
+    AlertDialog(
+        onDismissRequest = { c.waitForStuckPage() },
+        title = { Text(stringResource(R.string.page_stuck)) },
+        text = { Text(stringResource(R.string.page_stuck_text)) },
+        confirmButton = {
+            TextButton(onClick = { c.stopStuckPage() }) { Text(stringResource(R.string.page_stuck_stop)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { c.waitForStuckPage() }) { Text(stringResource(R.string.page_stuck_wait)) }
+        },
     )
 }
 

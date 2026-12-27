@@ -506,13 +506,19 @@ class WebAppActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (::web.isInitialized && !crashed) web.onResume()
+        if (!::web.isInitialized) return
+        // The browser going off screen pauses the timers of every page.
+        PageTimers.appWindow(shown = true, web.takeIf { !crashed })
+        if (!crashed) web.onResume()
     }
 
     /** Off screen: the page stops working (battery), its cookies are saved. */
     override fun onStop() {
         super.onStop()
-        if (::web.isInitialized && !crashed) web.onPause()
+        if (::web.isInitialized) {
+            if (!crashed) web.onPause()
+            PageTimers.appWindow(shown = false, web.takeIf { !crashed })
+        }
         CookieManager.getInstance().flush()
     }
 
