@@ -4,6 +4,20 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.42.1] - 2026-12-27
+
+### Corrigé
+
+- Sur Android, l'application ou ses pages pouvaient se figer : en changeant de
+  page, pendant la synchro, en ouvrant un site installé depuis le navigateur,
+  ou après avoir fermé puis rouvert l'application.
+- Sur Android, l'application pouvait s'arrêter en ouvrant un lien dans un
+  nouvel onglet ou quand une page jouait un son très court.
+- Sur Android, la page affichée qu'Android a fermée faute de mémoire se
+  recharge toute seule, au lieu d'annoncer qu'elle a planté.
+- Sur Android 10 et plus, une page qui ne répond plus peut être arrêtée : elle
+  bloquait aussi les autres onglets.
+
 ## [0.42.0] - 2026-12-25
 
 ### Ajouté
