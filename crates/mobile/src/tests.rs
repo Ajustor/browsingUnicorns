@@ -15,6 +15,9 @@ struct FakeHost(
     Mutex<Vec<String>>,
     Mutex<Vec<(PageTarget, String)>>,
     Mutex<Vec<BackgroundPage>>,
+    /// The browser, to check it isn't locked while cookies are read or set
+    /// (its UI thread would freeze); unset, there are no cookies.
+    Mutex<std::sync::Weak<MobileBrowser>>,
 );
 
 impl WebViewHost for FakeHost {
@@ -56,9 +59,23 @@ impl WebViewHost for FakeHost {
         self.0.lock().unwrap().push(format!("panel {url:?}"));
     }
     fn cookies(&self) -> Option<Vec<CookieInfo>> {
-        None
+        let browser = self.4.lock().unwrap().upgrade()?;
+        assert!(browser.inner.try_lock().is_ok(), "locked while reading");
+        Some(vec![CookieInfo {
+            domain: "a.com".into(),
+            name: browser.data_dir.file_name()?.to_str()?.into(),
+            value: "1".into(),
+            path: "/".into(),
+            secure: true,
+            http_only: true,
+            same_site: String::new(),
+            expires: None,
+        }])
     }
     fn set_cookies(&self, cookies: Vec<CookieInfo>) {
+        if let Some(browser) = self.4.lock().unwrap().upgrade() {
+            assert!(browser.inner.try_lock().is_ok(), "locked while setting");
+        }
         self.0
             .lock()
             .unwrap()
@@ -166,6 +183,26 @@ fn tabs_and_navigation_go_through_the_host() {
     );
     b.on_load_started(id, "data:text/html,hi".into());
     assert!(b.open_tab(Some("javascript:x".into()), false).is_err());
+}
+
+#[test]
+fn cookies_sync_without_holding_the_browser() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = Arc::new(FakeHttp::default());
+    let (desktop, desktop_host) = browser(&dir, "desktop", &http);
+    let (phone, phone_host) = browser(&dir, "phone", &http);
+    for (b, host) in [(&desktop, &desktop_host), (&phone, &phone_host)] {
+        *host.4.lock().unwrap() = Arc::downgrade(b);
+        b.restore_session().unwrap();
+        let tab = b.state().active.unwrap();
+        b.on_load_finished(tab, "https://a.com/".into());
+    }
+    desktop.sync_turn_on().unwrap();
+    phone.sync_join(desktop.sync_info().code.unwrap()).unwrap();
+    desktop.sync_now().unwrap();
+    phone.sync_now().unwrap();
+    let calls = phone_host.0.lock().unwrap().clone();
+    assert!(calls.contains(&"cookies 1".to_owned()), "{calls:?}");
 }
 
 #[test]

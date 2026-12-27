@@ -30,12 +30,13 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebViewClient
+import android.webkit.WebViewRenderProcess
+import android.webkit.WebViewRenderProcessClient
 import android.widget.FrameLayout
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.ImageBitmap
@@ -65,25 +66,22 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
     val container = FrameLayout(context)
     private val views = HashMap<ULong, WebView>()
 
-    /** Work for the main thread posted by [onMain] and not run yet. */
-    private val queued = AtomicInteger()
-
     /** The main thread's queue (not the container's: it waits while detached). */
     private val main = Handler(Looper.getMainLooper())
 
+    /** The browser ended ([destroy]): work still queued is dropped. */
+    private var destroyed = false
+
     /**
      * Runs [work] on the main thread, where WebViews and [views] are touched:
-     * now when already there with nothing queued before it, else posted (in
-     * order). Rust calls the [WebViewHost] methods from whatever thread
-     * called into it, the pages' bridge threads among them.
+     * always posted (in order), even from the main thread. Rust calls the
+     * [WebViewHost] methods with its lock held; a WebView may call back at
+     * once (load progress, focus, full screen left), and that callback going
+     * into Rust would wait for the lock its own thread holds: a freeze for
+     * good.
      */
     private fun onMain(work: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper() && queued.get() == 0) return work()
-        queued.incrementAndGet()
-        main.post {
-            queued.decrementAndGet()
-            work()
-        }
+        main.post { if (!destroyed) CrashLog.guarded("page view", Unit, work) }
     }
 
     /** Each tab's page, readable from the WebView's IO thread (blocking rules). */
@@ -702,6 +700,7 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
      * and with the last private one their profile.
      */
     fun destroy() {
+        destroyed = true
         val all = views.values + backgrounds.values + listOfNotNull(panel)
         views.clear()
         backgrounds.clear()
@@ -726,9 +725,6 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
     /** The app is off screen: the pages are paused. */
     private var offScreen = false
 
-    /** The JavaScript timers of every WebView are paused (one switch for all). */
-    private var timersPaused = false
-
     /**
      * The app left the screen: every page pauses, and the JavaScript timers
      * of all of them (the extensions' background pages too) stop, for the
@@ -744,28 +740,78 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
         if (keep.isEmpty()) pauseTimersNow()
     }
 
+    /** Any WebView, to reach the switch of the timers ([PageTimers]). */
+    private fun anyView(): WebView? = (views.values + backgrounds.values + listOfNotNull(panel)).firstOrNull()
+
     /** Pauses the JavaScript timers of every WebView (one switch for all). */
-    private fun pauseTimersNow() {
-        if (timersPaused) return
-        (views.values + backgrounds.values + listOfNotNull(panel)).firstOrNull()?.let {
-            it.pauseTimers()
-            timersPaused = true
-        }
-    }
+    private fun pauseTimersNow() = PageTimers.browser(pause = true, anyView())
 
     /** Back on screen: the timers, the shown page and the hidden ones' work resume. */
     fun resume() {
         offScreen = false
         resumeTimers()
         (backgrounds.values + listOfNotNull(panel, popupWindow, active())).forEach { it.onResume() }
+        // Its page went while off screen: loaded again now that it is seen.
+        reviveOnResume?.let {
+            reviveOnResume = null
+            main.post { revive(it) }
+        }
+    }
+
+    // --- Pages gone or stuck --------------------------------------------------
+
+    /** The shown tab whose page Android took off screen, to load again. */
+    private var reviveOnResume: ULong? = null
+
+    /** When a page was last loaded again by itself (it isn't twice in a row). */
+    private var lastRevive = -REVIVE_AGAIN_MS
+
+    /** Loads [tab]'s page again, if it is still the one shown and still gone. */
+    private fun revive(tab: ULong) {
+        if (destroyed) return
+        CrashLog.guarded("page revived", Unit) {
+            val state = browser.state()
+            if (state.active == tab && state.activeCrashed) {
+                lastRevive = SystemClock.uptimeMillis()
+                browser.reload()
+            }
+        }
+        onChange()
+    }
+
+    /**
+     * The shown page stopped answering (true), or answers again. All the
+     * tabs share one renderer process: a page stuck in a script freezes them
+     * all.
+     */
+    var onStuck: (Boolean) -> Unit = {}
+
+    /** The user stopped the stuck page: it isn't loaded again by itself. */
+    private var stopped = false
+
+    /** Ends the stuck page's renderer; onRenderProcessGone follows for every tab. */
+    fun stopStuckPage() {
+        if (Build.VERSION.SDK_INT < 29) return
+        stopped = active()?.webViewRenderProcess?.terminate() == true
+        // It reaches every view at once: a later end is another one.
+        main.postDelayed({ stopped = false }, STOP_MS)
+    }
+
+    /** Hears [view]'s renderer get stuck (Android 10+). */
+    private fun watchRenderer(view: WebView) {
+        if (Build.VERSION.SDK_INT < 29) return
+        view.webViewRenderProcessClient = object : WebViewRenderProcessClient() {
+            override fun onRenderProcessUnresponsive(view: WebView, renderer: WebViewRenderProcess?) {
+                if (view.visibility == View.VISIBLE && !offScreen) onStuck(true)
+            }
+
+            override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) = onStuck(false)
+        }
     }
 
     /** Restarts the timers if they were paused, through [view] or any WebView. */
     private fun resumeTimers(view: WebView? = null) {
-        if (!timersPaused) return
-        val any = view ?: (views.values + backgrounds.values + listOfNotNull(panel)).firstOrNull() ?: return
-        any.resumeTimers()
-        timersPaused = false
+        PageTimers.browser(pause = false, view ?: anyView())
     }
 
     /** Empties the cache the pages share. */
@@ -1111,6 +1157,7 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
         if (documentStart) WebViewCompat.addDocumentStartJavaScript(this, mediaScript, setOf("*"))
         addJavascriptInterface(Bridge(PageTarget.Tab(tab)), "BUBridge")
         downloads.attach(this)
+        watchRenderer(this)
         setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             downloads.start(this, url, userAgent, contentDisposition, mimeType, pages[tab])
         }
@@ -1172,7 +1219,23 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
             // of memory): without this, the whole app would go with it. Rust
             // closes the view (closeView) and the tab waits to be reloaded.
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // A view already replaced: its tab has another page now.
+                if (views[tab] !== view) return true
+                val shown = view.visibility == View.VISIBLE
+                onStuck(false)
+                // Its video in full screen can't leave by itself any more.
+                if (shown && fullscreen != null) {
+                    fullscreen = null
+                    onFullscreen(null, null)
+                }
                 CrashLog.guarded("page crashed", Unit) { browser.onPageCrashed(tab) }
+                // Only killed for memory: the page did nothing wrong, it
+                // loads again (unless it was just loaded again, or stopped).
+                if (shown && !detail.didCrash() && !stopped &&
+                    SystemClock.uptimeMillis() - lastRevive >= REVIVE_AGAIN_MS
+                ) {
+                    if (offScreen) reviveOnResume = tab else main.post { revive(tab) }
+                }
                 onChange()
                 return true
             }
@@ -1335,8 +1398,14 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
                         main.post(drop)
                         return true
                     }
+
+                    // Its renderer dying must not take the app with it.
+                    override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                        main.removeCallbacks(drop)
+                        main.post(drop)
+                        return true
+                    }
                 }
-                // Its renderer dying must not take the app with it.
                 catcher.webChromeClient = WebChromeClient()
                 main.postDelayed(drop, CATCHER_TIMEOUT_MS)
                 (resultMsg.obj as WebView.WebViewTransport).webView = catcher
@@ -1357,6 +1426,12 @@ class WebViews(private val context: Context, private val downloads: Downloads) :
 
         /** A script's navigation this soon after a tap counts as the user's. */
         private const val USER_ACTION_MS = 5_000L
+
+        /** A page gone again this soon after it was loaded again waits for the user. */
+        private const val REVIVE_AGAIN_MS = 30_000L
+
+        /** How long the end of a renderer the user stopped takes to reach the views, at most. */
+        private const val STOP_MS = 5_000L
 
         /** A new window that hasn't navigated after this long is dropped. */
         private const val CATCHER_TIMEOUT_MS = 10_000L

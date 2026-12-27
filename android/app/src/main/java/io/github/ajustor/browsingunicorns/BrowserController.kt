@@ -46,6 +46,23 @@ class BrowserController(
     /** A site's request (camera, location...) waiting for the user. */
     var siteAsk by mutableStateOf<SiteAsk?>(null)
         private set
+
+    /** The shown page stopped answering: the user may stop it. */
+    var stuck by mutableStateOf(false)
+        private set
+    private var askStuckAfter = 0L
+
+    /** The user waits for the stuck page: asked again only after a while. */
+    fun waitForStuckPage() {
+        stuck = false
+        askStuckAfter = SystemClock.uptimeMillis() + STUCK_ASK_AGAIN_MS
+    }
+
+    fun stopStuckPage() {
+        stuck = false
+        views.stopStuckPage()
+    }
+
     var sync by mutableStateOf(browser.syncInfo())
         private set
     var screen by mutableStateOf(Screen.Browser)
@@ -279,6 +296,7 @@ class BrowserController(
         }
         views.onLinkTab = { message = context.getString(R.string.opened_in_new_tab) }
         views.askSite = { siteAsk = it }
+        views.onStuck = { stuck = it && SystemClock.uptimeMillis() >= askStuckAfter }
         views.onScrolled = ::onScrolled
         views.onNavigation = ::expandBars
         views.onPull = { pull = it }
@@ -335,6 +353,7 @@ class BrowserController(
             // Find in page was the other tab's.
             closeFind()
             longPress = null
+            stuck = false
         }
         desktop = state.active?.let { views.isDesktop(it) } == true
         credentialOffer = browser.pendingCredential()
@@ -677,6 +696,9 @@ class BrowserController(
         /** Sync rounds: this long after a change, at least this often. */
         private const val SYNC_AFTER_CHANGE_MS = 2L * 60_000
         private const val SYNC_EVERY_MS = 15L * 60_000
+
+        /** Told to wait for a stuck page, the user is asked again after this long. */
+        private const val STUCK_ASK_AGAIN_MS = 30_000L
 
         /** Scrolled this far (dp) one way, the bars fold or come back. */
         private const val SCROLL_THRESHOLD_DP = 48

@@ -263,6 +263,19 @@ impl MobileBrowser {
         self.web_apps.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// The WebViews' cookies, when sync shares them, read with the browser
+    /// unlocked (the UI thread would freeze meanwhile).
+    fn read_cookies(&self) -> Option<Vec<CookieInfo>> {
+        let host = {
+            let inner = self.lock();
+            if inner.sync.group().is_none() || !inner.browser.settings().device.sync_cookies {
+                return None;
+            }
+            inner.browser.engine().host.clone()
+        };
+        host.cookies()
+    }
+
     /// Changes the settings, then hands the ad blocker its new policy.
     fn change_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<(), MobileError> {
         let mut inner = self.lock();
@@ -369,6 +382,8 @@ impl MobileBrowser {
             user_scripts: Default::default(),
             server: server.clone(),
             credentials: initial.device.save_passwords,
+            cookies_read: None,
+            cookies_to_set: Vec::new(),
         };
         let mut browser = Browser::new(engine, initial, profile);
         let _ = browser.load_profile();
@@ -837,9 +852,11 @@ impl MobileBrowser {
     /// One sync round. Blocking (network): call it off the main thread.
     /// Does nothing while sync is off.
     pub fn sync_now(&self) -> Result<(), MobileError> {
+        let cookies = self.read_cookies();
         let (store, record) = {
             let mut inner = self.lock();
             let inner = &mut *inner;
+            inner.browser.engine_mut().cookies_read = cookies;
             let Some(round) = inner.sync.round(&mut inner.browser) else {
                 return Ok(());
             };
@@ -847,18 +864,31 @@ impl MobileBrowser {
         };
         // The lock is not held during the network round.
         let result = sync_round(store.as_ref(), &record);
+        let cookies = match &result {
+            Ok(records) if records.iter().any(|r| !r.cookies.is_empty()) => self.read_cookies(),
+            _ => None,
+        };
         let mut inner = self.lock();
         match result {
             Ok(records) => {
                 inner.last_sync_at = Some(now());
                 inner.last_error = None;
                 inner.browser.mark_synced();
+                inner.browser.engine_mut().cookies_read = cookies;
                 let applied = inner
                     .browser
                     .apply_remote(&records)
                     .map_err(MobileError::new);
                 // Another device's settings may have come along.
                 follow_settings(&self.blocker_service, inner.browser.settings());
+                let engine = inner.browser.engine_mut();
+                engine.cookies_read = None;
+                let import = std::mem::take(&mut engine.cookies_to_set);
+                let host = engine.host.clone();
+                drop(inner);
+                if !import.is_empty() {
+                    host.set_cookies(import);
+                }
                 applied
             }
             Err(e) => {

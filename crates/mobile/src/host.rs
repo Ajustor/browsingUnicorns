@@ -69,8 +69,9 @@ pub struct BackgroundPage {
 /// Threads: Rust calls every method from whatever thread called into it:
 /// the UI thread, a page's JavaScript bridge thread (a page script opening
 /// or closing a tab), a background thread (sync). WebViews live on the main
-/// thread, so each method that touches them hands its work over to it (run
-/// at once when already there and nothing is queued, else posted in order)
+/// thread, so each method that touches them posts its work there, in order
+/// (never at once: Rust holds its lock, which a WebView calling back would
+/// wait for),
 /// and returns without waiting: Rust can't count on the view existing yet
 /// when the call returns. [`Self::cookies`] and [`Self::set_cookies`] run on
 /// the calling thread.
@@ -132,6 +133,13 @@ pub struct HostEngine {
     pub server: Arc<ExtensionServer>,
     /// The password manager's page script is injected.
     pub credentials: bool,
+    /// The WebViews' cookies for the sync step under way, read before the
+    /// browser is locked: reading them takes long, and the UI thread waits
+    /// for that lock.
+    pub cookies_read: Option<Vec<CookieInfo>>,
+    /// The cookies sync brought, for the caller to set once the browser is
+    /// unlocked, for the same reason.
+    pub cookies_to_set: Vec<CookieInfo>,
 }
 
 impl HostEngine {
@@ -245,8 +253,8 @@ impl WebEngine for HostEngine {
 
     fn site_cookies(&mut self) -> Option<Vec<SiteCookie>> {
         Some(
-            self.host
-                .cookies()?
+            self.cookies_read
+                .take()?
                 .into_iter()
                 .map(SiteCookie::from)
                 .collect(),
@@ -254,8 +262,8 @@ impl WebEngine for HostEngine {
     }
 
     fn set_site_cookies(&mut self, cookies: &[SiteCookie]) {
-        self.host
-            .set_cookies(cookies.iter().map(CookieInfo::from).collect());
+        self.cookies_to_set
+            .extend(cookies.iter().map(CookieInfo::from));
     }
 
     fn show_panel_page(&mut self, url: Option<&str>, _area: Viewport) {
