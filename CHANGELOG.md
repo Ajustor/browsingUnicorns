@@ -4,6 +4,14 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [0.42.2] - 2026-12-29
+
+### Corrigé
+
+- Avec le thème clair, l'infobulle d'un onglet au titre coupé était écrite en
+  blanc sur blanc. Même correction pour la barre des sites installés et celle
+  des pages d'extension.
+
 ## [0.42.1] - 2026-12-27
 
 ### Corrigé
