@@ -264,15 +264,15 @@ pub fn show(
                             }
                             let title = tab.display_title();
                             // Cut to the tab, room left for the cross; a
-                            // cut title shows whole on hover (egui's own).
+                            // cut title shows whole on hover.
                             let room = ui.available_width() - 22.0;
                             let label = ui
                                 .scope(|ui| {
                                     ui.set_max_width(room.max(0.0));
-                                    ui.add(
+                                    super::theme::cut_label(
+                                        ui,
                                         egui::Label::new(RichText::new(title).color(text))
                                             .selectable(false)
-                                            .truncate()
                                             .sense(Sense::click()),
                                     )
                                 })

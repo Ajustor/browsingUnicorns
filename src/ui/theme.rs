@@ -98,6 +98,25 @@ pub fn chrome_style(ui: &mut egui::Ui, chrome: &Palette) {
     unicorns_ui::chrome_style(ui, chrome);
 }
 
+/// A label of the chrome or of a colored bar, cut to the room there is; a
+/// cut one shows its whole text on hover.
+///
+/// Not egui's own tooltip: it keeps the label's color, made for the bar,
+/// on the popup's background (white on white in the light theme).
+pub fn cut_label(ui: &mut egui::Ui, label: egui::Label) -> egui::Response {
+    let whole = label.text().to_owned();
+    let response = ui.add(label.truncate().show_tooltip_when_elided(false));
+    // Half a point: sizes are rounded to the screen's pixels.
+    let cut = response
+        .intrinsic_size()
+        .is_some_and(|size| size.x > response.rect.width() + 0.5);
+    if cut {
+        response.on_hover_text(whole)
+    } else {
+        response
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,5 +167,68 @@ mod tests {
             Palette::of_ctx(&ctx, Theme::Dark),
             Palette::family(Theme::Dark)
         );
+    }
+
+    /// The color of the tooltip of a white title on a bar `width` wide,
+    /// hovered in `theme`, and the popup's background.
+    fn title_tooltip(theme: Theme, width: f32) -> Option<(Color32, Color32)> {
+        const TITLE: &str = "A page title far too long for its tab";
+        let ctx = egui::Context::default();
+        install(&ctx);
+        ctx.set_theme(theme);
+        ctx.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+        let mut shapes = Vec::new();
+        for pass in 0..5 {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                time: Some(f64::from(pass)),
+                ..Default::default()
+            };
+            if pass == 0 {
+                input
+                    .events
+                    .push(egui::Event::PointerMoved(egui::pos2(15.0, 8.0)));
+            }
+            let mut output = ctx.run_ui(input, |ui| {
+                ui.scope(|ui| {
+                    ui.set_max_width(width);
+                    let title = egui::RichText::new(TITLE).color(Color32::WHITE);
+                    cut_label(ui, egui::Label::new(title).selectable(false));
+                });
+            });
+            output.textures_delta.clear();
+            shapes = output.shapes;
+        }
+        // The title is drawn first, its tooltip on a layer over it.
+        let texts: Vec<_> = shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.job.text == TITLE => Some(t),
+                _ => None,
+            })
+            .collect();
+        let tooltip = texts.get(1)?;
+        let color = match tooltip.galley.job.sections[0].format.color {
+            Color32::PLACEHOLDER => tooltip.fallback_color,
+            color => color,
+        };
+        Some((color, ctx.style_of(theme).visuals.window_fill))
+    }
+
+    #[test]
+    fn a_cut_titles_tooltip_is_readable_in_both_themes() {
+        for theme in [Theme::Light, Theme::Dark] {
+            let (text, background) = title_tooltip(theme, 80.0).expect("a tooltip");
+            let ratio = contrast(text, background);
+            assert!(ratio >= 4.5, "{theme:?}: {ratio}");
+        }
+    }
+
+    #[test]
+    fn a_title_shown_whole_has_no_tooltip() {
+        assert!(title_tooltip(Theme::Light, 700.0).is_none());
     }
 }

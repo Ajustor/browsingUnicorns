@@ -423,13 +423,13 @@ pub(super) fn floating_window(
             .max_rect(title_area)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    left.add(
+    theme::cut_label(
+        &mut left,
         egui::Label::new(
             egui::RichText::new(format!("{}  {title}", egui_phosphor::regular::PUZZLE_PIECE))
                 .color(egui::Color32::WHITE)
                 .strong(),
-        )
-        .truncate(),
+        ),
     );
     egui::Rect::from_min_max(egui::pos2(frame.left(), bar.bottom()), frame.max)
 }

@@ -581,10 +581,9 @@ pub fn app_bar(
                             }
                             _ => app.name.clone(),
                         };
-                        ui.add(
-                            egui::Label::new(RichText::new(title).color(ink))
-                                .truncate()
-                                .selectable(false),
+                        theme::cut_label(
+                            ui,
+                            egui::Label::new(RichText::new(title).color(ink)).selectable(false),
                         );
                     });
                 });

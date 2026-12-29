@@ -336,11 +336,11 @@ fn tab_row(
             .max_rect(title_rect)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    // Cut to the row; a cut title shows whole on hover (egui's own).
-    title.add(
+    // Cut to the row; a cut title shows whole on hover.
+    theme::cut_label(
+        &mut title,
         egui::Label::new(RichText::new(tab.display_title()).color(text))
             .selectable(false)
-            .truncate()
             .sense(Sense::hover()),
     );
     tab_actions(&response, tab, tabs.session, commands);
