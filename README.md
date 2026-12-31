@@ -56,8 +56,8 @@ binaire reste petit et le moteur profite des mises à jour de sécurité de l'OS
 - 🔒 Indicateur HTTPS ; un clic sur le cadenas montre la connexion (protocole,
   chiffrement) et la chaîne de certificats du site (Windows, Android). Titre
   de la page dans l'onglet et la fenêtre
-- 🛡️ Bloqueur de pubs et de traqueurs intégré (EasyList, EasyPrivacy, filtres
-  et Quick fixes d'uBlock, avec le moteur de Brave `adblock-rust`), sur
+- 🛡️ Bloqueur de pubs et de traqueurs intégré (EasyList, EasyPrivacy, filtres,
+  Quick fixes et Unbreak d'uBlock, avec le moteur de Brave `adblock-rust`), sur
   ordinateur et Android : requêtes bloquées, emplacements de pub masqués sur
   les sites que les listes nomment, et les scriptlets d'uBlock Origin (GPL,
   téléchargés depuis la pré-version `ublock-resources` du projet, convertis

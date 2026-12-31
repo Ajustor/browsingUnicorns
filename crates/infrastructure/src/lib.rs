@@ -21,6 +21,7 @@ pub mod extension_hub;
 pub mod extension_server;
 pub mod extensions;
 mod files;
+mod filter_conditions;
 mod json_store;
 mod memory_store;
 pub mod native_messaging;

@@ -24,11 +24,12 @@ use serde_json::{Value, json};
 use crate::extensions::Download;
 use crate::extensions::safari::MAX_RULES;
 use crate::files;
+use crate::filter_conditions::{self, Conditions};
 
-/// The lists: file name in the cache, address, whether their scriptlets are
-/// trusted (uBlock Origin's own lists may use the `trusted-*` ones, as
-/// uBlock Origin lets them).
-pub const LISTS: [(&str, &str, bool); 4] = [
+/// The lists: file name in the cache, address, whether they are trusted:
+/// uBlock Origin's own lists may use the `trusted-*` scriptlets, as uBlock
+/// Origin lets them, and include others ([`BlockerLists::with_includes`]).
+pub const LISTS: [(&str, &str, bool); 5] = [
     (
         "easylist.txt",
         "https://easylist.to/easylist/easylist.txt",
@@ -47,6 +48,12 @@ pub const LISTS: [(&str, &str, bool); 4] = [
     (
         "ublock-quick-fixes.txt",
         "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
+        true,
+    ),
+    // The exceptions for the sites the other lists break.
+    (
+        "ublock-unbreak.txt",
+        "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
         true,
     ),
 ];
@@ -77,12 +84,19 @@ const NETFLIX: &str = include_str!("netflix_ads.js");
 /// shipped with the app: no list removes what is in the video itself.
 const YOUTUBE: &str = include_str!("youtube_sponsors.js");
 
-const ENGINE_FILE: &str = "engine.dat";
+/// The compiled engine. The number goes up when the lists are compiled
+/// otherwise: the engine of an earlier version is then left, not used on.
+const ENGINE_FILE: &str = "engine-2.dat";
 /// The engine without network rules ([`BlockerLists::cosmetic_only`]).
-const COSMETIC_ENGINE_FILE: &str = "engine-cosmetic.dat";
+const COSMETIC_ENGINE_FILE: &str = "engine-cosmetic-2.dat";
+/// What earlier versions cached: Brave's resources, engines compiled
+/// without the lists' conditions.
+const FORMER_FILES: [&str; 3] = ["resources.json", "engine.dat", "engine-cosmetic.dat"];
 const STATE_FILE: &str = "state.json";
 /// How often the lists are checked.
 const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// How deep lists may include others; uBlock Origin's go one level down.
+const MAX_INCLUDE_DEPTH: usize = 3;
 /// Selectors per CSS rule: one invalid selector drops its whole rule.
 const SELECTORS_PER_RULE: usize = 500;
 /// An address no list names: its cosmetic selectors are the generic ones.
@@ -104,6 +118,32 @@ pub struct Blocker {
 fn has_rules(list: &str) -> bool {
     list.lines()
         .any(|line| parse_filter(line, false, ParseOptions::default()).is_ok())
+}
+
+/// The file `line` includes (`!#include filters-2026.txt`): only a plain name,
+/// which lies beside the list, never another address.
+fn included(line: &str) -> Option<&str> {
+    let name = line.strip_prefix("!#include ")?.split_whitespace().next()?;
+    let plain = !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if !plain {
+        log::warn!("blocker: {name} is not included, not a file beside the list");
+    }
+    plain.then_some(name)
+}
+
+/// `line` is a `redirect-rule=` filter: it names the stand-in of requests
+/// other filters block (or, `@@`, spares them it), and says nothing of the
+/// request itself. adblock-rust blocks with those that are `important` and
+/// allows with the `@@` ones; no stand-in is served here, they are left out.
+fn is_redirect_rule(line: &str) -> bool {
+    line.rsplit_once('$').is_some_and(|(_, options)| {
+        options
+            .split(',')
+            .any(|option| option.starts_with("redirect-rule="))
+    })
 }
 
 /// The least code vaft has after its header. The real file is about 216 KB;
@@ -204,7 +244,11 @@ impl Blocker {
                 },
                 ..ParseOptions::default()
             };
-            set.add_filter_list(list.to_string(), options);
+            let list = list
+                .split_inclusive('\n')
+                .filter(|line| !is_redirect_rule(line))
+                .collect();
+            set.add_filter_list(list, options);
         }
         Some(Self::new(
             Engine::new_with_filter_set(set),
@@ -548,13 +592,17 @@ fn webkit_rules_key(lists: &[(bool, String)], allowlist: &[String]) -> String {
     format!("{:016x}", hasher.finish())
 }
 
-/// The lists cached in `dir`, with whether their scriptlets are trusted.
+/// The lists cached in `dir`, what applies on this platform, with whether
+/// they are trusted.
 fn cached_lists(dir: &Path) -> Vec<(bool, String)> {
     LISTS
         .iter()
         .filter_map(|(name, _, trusted)| {
             let text = fs::read_to_string(dir.join(name)).ok()?;
-            Some((*trusted, text))
+            Some((
+                *trusted,
+                filter_conditions::applying(&text, filter_conditions::HERE),
+            ))
         })
         .collect()
 }
@@ -579,6 +627,18 @@ struct State {
     updated: Option<u64>,
     #[serde(default)]
     lists: Vec<String>,
+}
+
+/// A list being put together from the ones it includes.
+struct Including {
+    /// The conditions open so far, across the files as in the whole.
+    conditions: Conditions<'static>,
+    /// The files already taken, the list's own first.
+    taken: HashSet<String>,
+    /// The whole, so far.
+    whole: String,
+    /// An included file could not be downloaded.
+    incomplete: bool,
 }
 
 fn unix(t: SystemTime) -> u64 {
@@ -660,7 +720,7 @@ impl BlockerLists {
     }
 
     /// Hands `blocker` the cached scriptlets' code and vaft, when there are
-    /// some (`engine.dat` keeps neither).
+    /// some (the compiled engine keeps neither).
     fn load_resources(&self, blocker: &mut Blocker) {
         if let Ok(json) = fs::read_to_string(self.dir.join(RESOURCES.0)) {
             blocker.use_resources(&json);
@@ -670,7 +730,7 @@ impl BlockerLists {
         }
     }
 
-    /// The cached engine (`engine.dat`), or one rebuilt from the cached
+    /// The cached engine ([`ENGINE_FILE`]), or one rebuilt from the cached
     /// lists when it is unreadable; `None` when nothing is cached.
     pub fn load_cached(&self) -> Option<Blocker> {
         self.cached(true)
@@ -708,17 +768,85 @@ impl BlockerLists {
         Some(blocker)
     }
 
+    /// The list at `url`; an error for a web page in its place (a portal, an
+    /// error page).
+    fn download_list(&self, url: &str) -> Result<String, String> {
+        let text = String::from_utf8((self.download)(url)?).map_err(|e| e.to_string())?;
+        let trimmed = text.trim();
+        if trimmed.starts_with('<') && trimmed.ends_with('>') {
+            return Err("a page, not a list".into());
+        }
+        Ok(text)
+    }
+
+    /// `text`, the list at `url`, with the lists it includes (`!#include`)
+    /// where it does, and whether they all came. Most of uBlock's filters
+    /// are in such files. Those under a condition that does not hold here
+    /// are not downloaded.
+    fn with_includes(&self, url: &str, text: &str) -> (String, bool) {
+        let (folder, name) = url.split_at(url.rfind('/').map_or(0, |slash| slash + 1));
+        let mut including = Including {
+            conditions: Conditions::new(filter_conditions::HERE),
+            taken: HashSet::from([name.to_owned()]),
+            whole: String::with_capacity(text.len()),
+            incomplete: false,
+        };
+        self.include(folder, text, 0, &mut including);
+        (including.whole, !including.incomplete)
+    }
+
+    /// Adds `text`, a list `depth` includes down, to `including`; the lists
+    /// it includes are in `folder` too.
+    fn include(&self, folder: &str, text: &str, depth: usize, including: &mut Including) {
+        for line in text.split_inclusive('\n') {
+            let name = including
+                .conditions
+                .read(line)
+                .then(|| included(line))
+                .flatten()
+                .filter(|_| depth < MAX_INCLUDE_DEPTH)
+                .filter(|name| including.taken.insert((*name).to_owned()));
+            let Some(name) = name else {
+                including.whole.push_str(line);
+                continue;
+            };
+            let url = format!("{folder}{name}");
+            match self.download_list(&url) {
+                Ok(text) => {
+                    self.include(folder, &text, depth + 1, including);
+                    if !including.whole.ends_with('\n') {
+                        including.whole.push('\n');
+                    }
+                }
+                Err(e) => {
+                    log::warn!("blocker: {url}: {e}");
+                    including.incomplete = true;
+                    including.whole.push_str(line);
+                }
+            }
+        }
+    }
+
     /// Downloads the lists and rebuilds the engine. A list that fails to
-    /// download or has no rule keeps its cached copy; an error when none
-    /// could be downloaded.
+    /// download, even in part, or has no rule keeps its cached copy; an error
+    /// when none could be downloaded.
     pub fn refresh(&self) -> Result<Blocker, String> {
         let mut fetched = 0;
-        for (name, url, _) in LISTS {
-            let text = (self.download)(url)
-                .and_then(|bytes| String::from_utf8(bytes).map_err(|e| e.to_string()));
-            match text {
-                Ok(text) if has_rules(&text) => {
-                    files::write(&self.dir.join(name), &text).map_err(|e| e.to_string())?;
+        for (name, url, trusted) in LISTS {
+            let path = self.dir.join(name);
+            let list = self.download_list(url).map(|text| {
+                if trusted {
+                    self.with_includes(url, &text)
+                } else {
+                    (text, true)
+                }
+            });
+            match list {
+                Ok((_, false)) if path.exists() => {
+                    log::warn!("blocker: {url} came in part, the cached copy is kept");
+                }
+                Ok((text, _)) if has_rules(&text) => {
+                    files::write(&path, &text).map_err(|e| e.to_string())?;
                     fetched += 1;
                 }
                 Ok(_) => log::warn!("blocker: {url} has no rule, the cached copy is kept"),
@@ -751,8 +879,9 @@ impl BlockerLists {
             Ok(_) => log::warn!("blocker: {url} is not vaft, the cached copy is kept"),
             Err(e) => log::warn!("blocker: {url}: {e}"),
         }
-        // Brave's resources, cached under this name before uBlock's.
-        let _ = fs::remove_file(self.dir.join("resources.json"));
+        for former in FORMER_FILES {
+            let _ = fs::remove_file(self.dir.join(former));
+        }
         if fetched == 0 {
             return Err("no list could be downloaded".into());
         }
@@ -1204,7 +1333,7 @@ sub.site.test#@#+js(say, hello)
             fake(&[(LISTS[2].1, SCRIPTLET_LIST), (RESOURCES.1, RESOURCES_JSON)]),
         );
         lists.refresh().unwrap();
-        // From engine.dat, then from the lists.
+        // From the compiled engine, then from the lists.
         let b = lists.load_cached().unwrap();
         assert!(b.scriptlets("https://site.test/").contains("window.said"));
         fs::write(dir.path().join(ENGINE_FILE), b"garbage").unwrap();
@@ -1483,7 +1612,7 @@ sub.site.test#@#+js(say, hello)
             fs::read_to_string(dir.path().join(TWITCH.0)).unwrap(),
             *VAFT
         );
-        // From engine.dat, then from the lists.
+        // From the compiled engine, then from the lists.
         let b = lists.load_cached().unwrap();
         assert!(
             b.scriptlets("https://www.twitch.tv/x")
@@ -1546,5 +1675,295 @@ sub.site.test#@#+js(say, hello)
         });
         assert!(!lists.due_at(now + Duration::from_secs(60)));
         assert!(lists.due_at(now + CHECK_EVERY));
+    }
+
+    const UBLOCK: &str = "https://ublockorigin.github.io/uAssets/filters/filters.txt";
+
+    /// The address of `name`, next to uBlock's filters.
+    fn beside(name: &str) -> String {
+        format!("https://ublockorigin.github.io/uAssets/filters/{name}")
+    }
+
+    fn blocks(b: &Blocker, host: &str) -> bool {
+        b.should_block(
+            &format!("https://{host}/x.js"),
+            PAGE,
+            Some(ResourceType::Script),
+        )
+    }
+
+    #[test]
+    fn included_lists_take_the_place_of_their_directive() {
+        let dir = tempfile::tempdir().unwrap();
+        let lists = BlockerLists::new(
+            dir.path(),
+            fake(&[
+                (
+                    UBLOCK,
+                    "||main.test^\n!#include one.txt\n!#include  empty.txt trailing\n||last.test^\n",
+                ),
+                // No newline at its end; it includes another one.
+                (
+                    &beside("one.txt"),
+                    "||one.test^\r\n!#include two.txt\r\n||end.test^",
+                ),
+                (&beside("two.txt"), "||two.test^\n"),
+                (&beside("empty.txt"), "! no rule yet\n"),
+            ]),
+        );
+        let b = lists.refresh().unwrap();
+        for host in ["main.test", "one.test", "two.test", "end.test", "last.test"] {
+            assert!(blocks(&b, host), "{host}");
+        }
+        // One file in the cache, read again without a download.
+        assert_eq!(
+            fs::read_to_string(dir.path().join("ublock-filters.txt")).unwrap(),
+            "||main.test^\n||one.test^\r\n||two.test^\n||end.test^\n! no rule yet\n||last.test^\n"
+        );
+        assert!(!dir.path().join("one.txt").exists());
+        assert!(blocks(&lists.load_cached().unwrap(), "two.test"));
+    }
+
+    /// The addresses asked for, in order, when each answers `answers`' text.
+    fn asked(answers: &[(&str, &'static str)]) -> (Vec<String>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (log, answer) = (seen.clone(), fake(answers));
+        let download: Download = Arc::new(move |url: &str| {
+            log.lock().unwrap().push(url.to_owned());
+            answer(url)
+        });
+        BlockerLists::new(dir.path(), download).refresh().unwrap();
+        let asked = seen.lock().unwrap().clone();
+        (asked, dir)
+    }
+
+    #[test]
+    fn only_files_beside_the_list_are_included() {
+        let (asked, _dir) = asked(&[(
+            UBLOCK,
+            "||main.test^
+!#include https://evil.test/a.txt
+!#include //evil.test/a.txt
+!#include /a.txt
+!#include ../a.txt
+!#include sub/a.txt
+!#include sub\\a.txt
+!#include ..
+!#include %2e%2e%2fa.txt
+!#include a.txt?b
+!#include data:a
+!#include
+!#includes a.txt
+ !#include a.txt
+",
+        )]);
+        let known: Vec<&str> = LISTS
+            .iter()
+            .map(|(_, url, _)| *url)
+            .chain([RESOURCES.1, TWITCH.1])
+            .collect();
+        assert_eq!(asked, known);
+    }
+
+    #[test]
+    fn other_lists_include_nothing() {
+        let (asked, _dir) = asked(&[(EASYLIST, "||main.test^\n!#include a.txt\n")]);
+        assert!(!asked.iter().any(|url| url.ends_with("/a.txt")));
+    }
+
+    #[test]
+    fn a_list_is_included_once_and_never_in_itself() {
+        let (asked, dir) = asked(&[
+            (
+                UBLOCK,
+                "||main.test^\n!#include filters.txt\n!#include a.txt\n!#include a.txt\n",
+            ),
+            (&beside("a.txt"), "||a.test^\n!#include b.txt\n"),
+            (
+                &beside("b.txt"),
+                "||b.test^\n!#include a.txt\n!#include filters.txt\n",
+            ),
+        ]);
+        for url in [UBLOCK, &beside("a.txt"), &beside("b.txt")] {
+            assert_eq!(asked.iter().filter(|u| *u == url).count(), 1, "{url}");
+        }
+        let cached = fs::read_to_string(dir.path().join("ublock-filters.txt")).unwrap();
+        assert_eq!(cached.matches("||b.test^").count(), 1);
+    }
+
+    #[test]
+    fn includes_go_only_so_deep() {
+        let dir = tempfile::tempdir().unwrap();
+        // Each list includes another one, without end.
+        let count = Arc::new(AtomicU64::new(0));
+        let counted = count.clone();
+        let download: Download = Arc::new(move |url: &str| {
+            if !url.starts_with(&beside("")) {
+                return Err("offline".into());
+            }
+            let n = counted.fetch_add(1, Ordering::AcqRel);
+            Ok(format!("||a{n}.test^\n!#include next{n}.txt\n").into_bytes())
+        });
+        assert!(BlockerLists::new(dir.path(), download).refresh().is_ok());
+        let trusted = LISTS.iter().filter(|(.., trusted)| *trusted).count();
+        assert_eq!(
+            count.load(Ordering::Acquire),
+            (trusted * (1 + MAX_INCLUDE_DEPTH)) as u64
+        );
+    }
+
+    #[test]
+    fn an_include_whose_condition_does_not_hold_is_not_downloaded() {
+        let (asked, dir) = asked(&[
+            (
+                UBLOCK,
+                "||main.test^
+!#if env_firefox
+!#include firefox.txt
+!#else
+!#include others.txt
+!#endif
+",
+            ),
+            (&beside("others.txt"), "||others.test^\n"),
+        ]);
+        assert!(!asked.contains(&beside("firefox.txt")));
+        assert!(asked.contains(&beside("others.txt")));
+        // The conditions stay in the cache.
+        assert_eq!(
+            fs::read_to_string(dir.path().join("ublock-filters.txt")).unwrap(),
+            "||main.test^
+!#if env_firefox
+!#include firefox.txt
+!#else
+||others.test^
+!#endif
+"
+        );
+    }
+
+    #[test]
+    fn a_failed_include_keeps_the_cached_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let with_missing = "||new.test^\n!#include gone.txt\n!#include a.txt\n";
+        let page = "<!DOCTYPE html>\n<p>Sign in to the Wi-Fi</p>\n";
+        let refresh = |answers: &[(&str, &'static str)]| {
+            BlockerLists::new(dir.path(), fake(answers)).refresh()
+        };
+        // Nothing cached: what arrived is used.
+        let b = refresh(&[(UBLOCK, with_missing), (&beside("a.txt"), "||a.test^\n")]).unwrap();
+        assert!(blocks(&b, "new.test") && blocks(&b, "a.test"));
+
+        let b = refresh(&[(EASYLIST, LIST), (UBLOCK, "||old.test^\n")]).unwrap();
+        assert!(blocks(&b, "old.test"));
+        // Offline, or a page instead of the list.
+        for answers in [
+            vec![(EASYLIST, LIST), (UBLOCK, with_missing)],
+            vec![
+                (EASYLIST, LIST),
+                (UBLOCK, with_missing),
+                (&beside("gone.txt"), page),
+            ],
+        ] {
+            let b = refresh(&answers).unwrap();
+            assert!(blocks(&b, "old.test") && !blocks(&b, "new.test"));
+            assert_eq!(
+                fs::read_to_string(dir.path().join("ublock-filters.txt")).unwrap(),
+                "||old.test^\n"
+            );
+        }
+        // Nothing else arrived: nothing was refreshed.
+        assert!(refresh(&[(UBLOCK, with_missing)]).is_err());
+    }
+
+    /// True everywhere, then false everywhere.
+    const CONDITIONAL: &str = "\
+||always.test^
+!#if ext_ublock && !env_firefox
+||here.test^
+!#else
+||elsewhere.test^
+!#endif
+!#if cap_html_filtering
+||elsewhere.test^
+!#endif
+";
+
+    #[test]
+    fn the_engine_follows_the_conditions() {
+        let dir = tempfile::tempdir().unwrap();
+        let lists = BlockerLists::new(dir.path(), fake(&[(UBLOCK, CONDITIONAL)]));
+        lists.refresh().unwrap();
+        let b = lists.load_cached().unwrap();
+        assert!(blocks(&b, "always.test") && blocks(&b, "here.test"));
+        assert!(!blocks(&b, "elsewhere.test"));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("ublock-filters.txt")).unwrap(),
+            CONDITIONAL
+        );
+    }
+
+    #[test]
+    fn webkit_rules_follow_the_conditions() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("ublock-filters.txt"), CONDITIONAL).unwrap();
+        let rules = webkit_rules_in(dir.path(), &BlockerPolicy::default()).unwrap();
+        assert!(rules.contains("always") && rules.contains("here"));
+        assert!(!rules.contains("elsewhere"));
+    }
+
+    #[test]
+    fn an_update_refreshes_the_lists_and_leaves_the_old_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = unix(SystemTime::now());
+        // What 0.42.2 left a moment ago: every branch in its engine.
+        fs::write(
+            dir.path().join("state.json"),
+            format!(
+                r#"{{"last_check":{now},"updated":{now},"lists":["easylist.txt","easyprivacy.txt","ublock-filters.txt","ublock-quick-fixes.txt","ublock-resources.json","twitch-vaft.user.js"]}}"#
+            ),
+        )
+        .unwrap();
+        fs::write(dir.path().join("ublock-filters.txt"), CONDITIONAL).unwrap();
+        for old in ["engine.dat", "engine-cosmetic.dat"] {
+            let engine = Blocker::from_lists(&[CONDITIONAL]).unwrap().serialize();
+            fs::write(dir.path().join(old), engine).unwrap();
+        }
+
+        // Offline: the cached lists, read the new way, compiled once.
+        let offline = BlockerLists::new(dir.path(), fake(&[]));
+        assert!(!blocks(&offline.read_cached().unwrap(), "elsewhere.test"));
+        assert!(!dir.path().join(ENGINE_FILE).exists());
+        let b = offline.load_cached().unwrap();
+        assert!(blocks(&b, "here.test") && !blocks(&b, "elsewhere.test"));
+        assert_eq!(unix(b.updated()), now);
+        assert!(dir.path().join(ENGINE_FILE).exists());
+        assert!(offline.refresh().is_err());
+        assert!(offline.due());
+
+        let online = BlockerLists::new(dir.path(), fake(&[(UBLOCK, "||new.test^\n")]));
+        assert!(blocks(&online.refresh().unwrap(), "new.test"));
+        assert!(!online.due());
+        for old in ["engine.dat", "engine-cosmetic.dat"] {
+            assert!(!dir.path().join(old).exists(), "{old}");
+        }
+    }
+
+    #[test]
+    fn a_redirect_rule_blocks_nothing_by_itself() {
+        // `important` made adblock-rust take it for a blocking rule.
+        let list = "\
+||a.test^$script,redirect-rule=noop.js
+||b.test^$script,redirect-rule=noop.js,important
+||c.test^$script,redirect=noop.js
+||d.test^
+@@||d.test^$script,redirect-rule=noop.js
+";
+        let b = Blocker::from_lists(&[list]).unwrap();
+        assert!(!blocks(&b, "a.test") && !blocks(&b, "b.test"));
+        assert!(blocks(&b, "c.test"));
+        // Its exception is about the stand-in, not about the request.
+        assert!(blocks(&b, "d.test"));
     }
 }

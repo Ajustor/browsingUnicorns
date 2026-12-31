@@ -4,6 +4,16 @@ Toutes les évolutions notables de browsingUnicorns. Format :
 [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 [SemVer](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+### Corrigé
+
+- Le bloqueur de pubs n'utilisait qu'une partie des filtres d'uBlock Origin :
+  il télécharge maintenant aussi ceux que ces listes rangent dans d'autres
+  fichiers, et la liste « Unbreak » qui évite de casser des sites.
+- Les filtres d'uBlock Origin prévus pour un autre navigateur ou pour un autre
+  type d'appareil ne s'appliquent plus.
+
 ## [0.42.2] - 2026-12-29
 
 ### Corrigé
