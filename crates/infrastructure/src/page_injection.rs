@@ -17,6 +17,7 @@ mod platform {
     use std::rc::Rc;
 
     use webview2_com::AddScriptToExecuteOnDocumentCreatedCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
     use windows_core::HSTRING;
     use wry::{WebView, WebViewExtWindows};
 
@@ -24,22 +25,32 @@ mod platform {
     #[derive(Default)]
     pub struct Handles(Rc<RefCell<Vec<String>>>);
 
+    fn remove(webview: &ICoreWebView2, id: String) {
+        if let Err(e) =
+            unsafe { webview.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id)) }
+        {
+            log::warn!("page scripts: removing: {e}");
+        }
+    }
+
     pub fn replace(view: &WebView, scripts: &[String], handles: &mut Handles) {
         let webview = view.webview();
-        for id in handles.0.borrow_mut().drain(..) {
-            if let Err(e) =
-                unsafe { webview.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id)) }
-            {
-                log::warn!("page scripts: removing: {e}");
-            }
+        // A new list for the new scripts: the old one is gone, which the
+        // scripts whose id is still to come see (below).
+        let old = std::mem::take(&mut handles.0).take();
+        for id in old {
+            remove(&webview, id);
         }
         for script in scripts {
-            let ids = handles.0.clone();
+            let (ids, added_to) = (Rc::downgrade(&handles.0), webview.clone());
             let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
                 move |result, id| {
-                    match result {
-                        Ok(()) => ids.borrow_mut().push(id),
-                        Err(e) => log::warn!("page scripts: adding: {e}"),
+                    match (result, ids.upgrade()) {
+                        (Ok(()), Some(ids)) => ids.borrow_mut().push(id),
+                        // Replaced before its id came: left in, it would run
+                        // in every page along with the new one.
+                        (Ok(()), None) => remove(&added_to, id),
+                        (Err(e), _) => log::warn!("page scripts: adding: {e}"),
                     }
                     Ok(())
                 },

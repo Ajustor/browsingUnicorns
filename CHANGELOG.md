@@ -13,6 +13,9 @@ Toutes les évolutions notables de browsingUnicorns. Format :
   fichiers, et la liste « Unbreak » qui évite de casser des sites.
 - Les filtres d'uBlock Origin prévus pour un autre navigateur ou pour un autre
   type d'appareil ne s'appliquent plus.
+- Les scripts du navigateur laissaient dans les pages des noms qui n'existent
+  que chez lui, auxquels un site pouvait le reconnaître : la plupart ont
+  disparu.
 
 ## [0.42.2] - 2026-12-29
 

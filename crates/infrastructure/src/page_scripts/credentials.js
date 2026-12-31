@@ -45,8 +45,7 @@ function isNewPassword(el) {
 // now, before the page's scripts run, so that the page never sees TOKEN go
 // by either.
 function captureSignIns() {
-  if (window.top !== window || window.__buSignIns) return;
-  Object.defineProperty(window, "__buSignIns", { value: true });
+  if (window.top !== window) return;
   const stringify = JSON.stringify;
   const createObject = Object.create;
   let post = null;

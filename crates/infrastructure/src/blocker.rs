@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use adblock::Engine;
@@ -25,6 +25,7 @@ use crate::extensions::Download;
 use crate::extensions::safari::MAX_RULES;
 use crate::files;
 use crate::filter_conditions::{self, Conditions};
+use crate::script_storage::new_token;
 
 /// The lists: file name in the cache, address, whether they are trusted:
 /// uBlock Origin's own lists may use the `trusted-*` scriptlets, as uBlock
@@ -83,6 +84,21 @@ const NETFLIX: &str = include_str!("netflix_ads.js");
 /// SponsorBlock's segments, the promoted videos taken out of the pages. Ours,
 /// shipped with the app: no list removes what is in the video itself.
 const YOUTUBE: &str = include_str!("youtube_sponsors.js");
+
+/// `script`, run once in a document even if injected twice (the lists
+/// changing as its page loads, Android's older web views): two copies would
+/// undo each other's work. The first one answers an event of a random name:
+/// no mark on the page, by which a site would recognise the browser.
+/// `document.open` takes that answer away with the script's own listeners.
+fn once(script: &str) -> String {
+    static EVENT: OnceLock<String> = OnceLock::new();
+    let event = json!(EVENT.get_or_init(new_token));
+    format!(
+        "if (document.dispatchEvent(new Event({event}, {{ cancelable: true }}))) {{\n\
+         document.addEventListener({event}, (e) => e.preventDefault());\n\
+         {script}\n}}\n"
+    )
+}
 
 /// The compiled engine. The number goes up when the lists are compiled
 /// otherwise: the engine of an earlier version is then left, not used on.
@@ -322,10 +338,10 @@ impl Blocker {
             script.push_str(vaft);
         }
         if on_netflix(url) {
-            script.push_str(NETFLIX);
+            script.push_str(&once(NETFLIX));
         }
         if on_youtube(url) {
-            script.push_str(YOUTUBE);
+            script.push_str(&once(YOUTUBE));
         }
         script
     }
@@ -980,6 +996,7 @@ impl application::ports::AdBlocker for BlockerService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::page_scripts::test_page::in_node;
 
     const LIST: &str = "\
 [Adblock Plus 2.0]
@@ -1536,7 +1553,9 @@ sub.site.test#@#+js(say, hello)
             "https://netflix.com/",
             "https://www.netflix.com./browse",
         ] {
-            assert!(b.scriptlets(url).contains("__buNetflixAds"), "{url}");
+            let script = b.scriptlets(url);
+            assert!(script.contains("pause-ad-title-display"), "{url}");
+            assert!(!script.contains("__bu"), "no name of ours on window");
         }
         for url in [
             "https://notnetflix.com/",
@@ -1555,15 +1574,51 @@ sub.site.test#@#+js(say, hello)
             "https://m.youtube.com/",
             "https://youtube.com./shorts/x",
         ] {
-            assert!(b.scriptlets(url).contains("__buYoutubeSponsors"), "{url}");
+            let script = b.scriptlets(url);
+            assert!(script.contains("sponsor.ajay.app"), "{url}");
+            assert!(!script.contains("__bu"), "no name of ours on window");
         }
         for url in [
             "https://notyoutube.com/",
             "https://youtube.com.evil.test/",
             "https://www.netflix.com/watch/1",
         ] {
-            assert!(!b.scriptlets(url).contains("__buYoutubeSponsors"), "{url}");
+            assert!(!b.scriptlets(url).contains("sponsor.ajay.app"), "{url}");
         }
+    }
+
+    #[test]
+    fn our_scripts_run_once_in_a_document() {
+        let b = blocker();
+        let netflix = b.scriptlets("https://www.netflix.com/watch/1");
+        let youtube = b.scriptlets("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        in_node(&format!(
+            "for (const script of [{netflix}, {youtube}]) {{
+               const page = openPage('https://a.test/');
+               page.run(script);
+               const count = page.run('document.listeners.length');
+               assert.ok(count > 0);
+               page.run(script);
+               assert.equal(page.run('document.listeners.length'), count, 'a second copy');
+               // `document.open` takes the listeners away: again, then.
+               page.run('document.listeners.length = 0');
+               page.run(script);
+               assert.equal(page.run('document.listeners.length'), count);
+             }}
+             // Two copies would each keep the film's speed and sound, the
+             // second one the ad's.
+             const page = openPage('https://www.netflix.com/watch/1');
+             page.run({netflix}); page.run({netflix});
+             page.run(`var film = new HTMLVideoElement(), left = 25;
+               document.querySelector = (s) => (s.startsWith('span') && left ? {{ textContent: String(left) }} : null);
+               var tick = () => document.dispatchEvent({{ type: 'timeupdate', target: film }});
+               tick();`);
+             assert.ok(page.run('film.muted && film.playbackRate > 1'));
+             page.run('left = 0; tick()');
+             assert.deepEqual(page.run('[film.playbackRate, film.muted].join()'), '1,false');",
+            netflix = json!(netflix),
+            youtube = json!(youtube),
+        ));
     }
 
     #[test]

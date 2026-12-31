@@ -10,6 +10,7 @@ use application::ports::{
 };
 use domain::{Extensions, RuleSet, SiteCookie, TabId, UserScripts, WebAddress};
 use infrastructure::extension_server::ExtensionServer;
+use infrastructure::page_scripts::hook::Hook;
 use infrastructure::page_scripts::{Bridge, Sources, page_scripts};
 use infrastructure::sync::BlobTransport;
 use infrastructure::sync::relay_api::{decode_group, device_url, group_url};
@@ -227,10 +228,8 @@ impl WebEngine for HostEngine {
     }
 
     fn reply_to_page(&mut self, to: &PageSource, message: &str) {
-        self.host.post_to_page(
-            to.into(),
-            format!("window.__buReply && window.__buReply({message})"),
-        );
+        self.host
+            .post_to_page(to.into(), Hook::new(&self.page_token).deliver(message));
     }
 
     fn run_in_tab(&mut self, tab: TabId, script: &str) {

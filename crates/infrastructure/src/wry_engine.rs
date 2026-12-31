@@ -21,6 +21,7 @@ use crate::blocker::BlockerHandle;
 use crate::extension_server::{ExtensionServer, Origins, Requester, SCHEME};
 use crate::extensions::catalog::ExtensionCatalog;
 use crate::page_injection::{self, Handles};
+use crate::page_scripts::hook::Hook;
 use crate::page_scripts::{Bridge, Sources, page_scripts};
 
 pub use application::ports::KeyPress;
@@ -1587,7 +1588,7 @@ impl WebEngine for WryEngine {
     }
 
     fn reply_to_page(&mut self, to: &PageSource, message: &str) {
-        let script = format!("window.__buReply && window.__buReply({message})");
+        let script = Hook::new(&self.files.page_token).deliver(message);
         if let Some(view) = self.view_of(to)
             && let Err(e) = view.evaluate_script(&script)
         {

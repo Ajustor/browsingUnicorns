@@ -87,10 +87,9 @@ impl FakeHost {
     /// The last message posted to a page, without the hook call around it.
     fn last_reply(&self) -> String {
         let (_, script) = self.2.lock().unwrap().last().cloned().unwrap();
-        script
-            .trim_start_matches("window.__buReply && window.__buReply(")
-            .trim_end_matches(')')
-            .to_owned()
+        assert!(!script.contains("window"), "the hook isn't on it: {script}");
+        let (_, message) = script.split_once(".deliver({\"__proto__\":null,").unwrap();
+        format!("{{{}", message.trim_end_matches(')'))
     }
 }
 
@@ -577,9 +576,10 @@ fn user_scripts_run_in_pages_with_their_storage() {
     assert!(b.install_user_script("not a url".into()).is_err());
     assert_eq!(b.install_user_script(url.into()).unwrap(), "Counter 2");
     let scripts = host.1.lock().unwrap().clone();
-    assert_eq!(scripts.len(), 3);
-    assert!(scripts[2].contains("GM_setValue('n', 1);"));
-    assert!(scripts[2].contains("const BRIDGE = \"android\";"));
+    // The user script, and first of all what it is answered through.
+    assert_eq!(scripts.len(), 4);
+    assert!(scripts[3].contains("GM_setValue('n', 1);"));
+    assert!(scripts[3].contains("const BRIDGE = \"android\";"));
 
     // The page script's storage goes through `page_message`, with its own
     // token (another script's, in the same page, is not it).
@@ -591,10 +591,10 @@ fn user_scripts_run_in_pages_with_their_storage() {
             .unwrap()
             .to_owned()
     };
-    let token = token_of(&scripts[2]);
+    let token = token_of(&scripts[3]);
     let id = b.user_scripts()[0].id.clone();
     b.install_user_script(other.into()).unwrap();
-    let other_token = token_of(&host.1.lock().unwrap()[3]);
+    let other_token = token_of(&host.1.lock().unwrap()[4]);
     let tab = PageTarget::Tab { tab: 1 };
     let set = format!(r#"{{"t":"{token}","id":1,"owner":"us:{id}","op":"set","items":{{"n":1}}}}"#);
     b.page_message(tab.clone(), set);
@@ -618,7 +618,7 @@ fn user_scripts_run_in_pages_with_their_storage() {
     );
 
     b.set_user_script_enabled(id.clone(), false).unwrap();
-    assert_eq!(host.1.lock().unwrap().len(), 3);
+    assert_eq!(host.1.lock().unwrap().len(), 4);
     b.remove_user_script(id).unwrap();
     assert_eq!(b.user_scripts().len(), 1);
 }

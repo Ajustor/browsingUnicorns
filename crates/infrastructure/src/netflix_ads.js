@@ -4,9 +4,6 @@
 // don't bubble but are caught on the document: nothing runs while no video
 // plays.
 (() => {
-  if (window.__buNetflixAds) return;
-  window.__buNetflixAds = true;
-
   // The ad break's countdown (`25` or `1:05`): Netflix's generated class, as
   // Streaming Enhanced reads it.
   const COUNTDOWN = 'span[class*="mmvz9h"]';

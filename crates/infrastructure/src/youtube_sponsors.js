@@ -6,9 +6,6 @@
 // player tells what was skipped, with a button to go back to it. Nothing is
 // skipped during an ad.
 (() => {
-  if (window.__buYoutubeSponsors) return;
-  window.__buYoutubeSponsors = true;
-
   const API = "https://sponsor.ajay.app/api/skipSegments/";
   const CATEGORIES = ["sponsor", "selfpromo"];
   // A segment ending this close to where the video is is left to play out.

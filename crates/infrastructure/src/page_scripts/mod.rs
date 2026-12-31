@@ -19,12 +19,16 @@ use crate::extensions::extension_dir;
 use crate::extensions::state::ExtensionState;
 use crate::script_storage::{new_token, owner_token};
 use crate::user_scripts::read_code;
+use hook::Hook;
 
 pub mod credentials;
 pub mod focus;
+pub mod hook;
 pub mod links;
 pub mod media;
 pub mod reports;
+#[cfg(test)]
+pub(crate) mod test_page;
 pub mod webapp;
 
 const RUNTIME: &str = include_str!("runtime.js");
@@ -35,7 +39,7 @@ pub const MARKER: &str = "/*browsing-unicorns page script*/";
 /// How the scripts reach Rust.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bridge {
-    /// wry's `window.ipc.postMessage`; replies come through `__buReply`.
+    /// wry's `window.ipc.postMessage`; replies come through the [`hook`].
     Ipc,
     /// The Android app's `BUBridge` JavaScript interface (synchronous).
     Android,
@@ -117,10 +121,19 @@ fn regexes(patterns: &[UrlPattern]) -> String {
 /// run's `secret`.
 fn wrap(secret: &str, owner: &str, bridge: Bridge, call: &str) -> String {
     format!(
-        "{MARKER}(function () {{\nconst TOKEN = {};\nconst CHANNEL = {};\nconst BRIDGE = {};\n{RUNTIME}\n{call}\n}})();\n",
+        "{MARKER}(function () {{\n{}\n{RUNTIME}\n{call}\n}})();\n",
+        constants(secret, owner, bridge),
+    )
+}
+
+/// What [`RUNTIME`] expects around it, speaking as `owner`.
+fn constants(secret: &str, owner: &str, bridge: Bridge) -> String {
+    format!(
+        "const TOKEN = {};\nconst CHANNEL = {};\nconst BRIDGE = {};\nconst HOOK = {};",
         json!(owner_token(secret, owner)),
         json!(new_token()),
         json!(bridge.name()),
+        Hook::new(secret).open(),
     )
 }
 
@@ -128,15 +141,19 @@ fn wrap(secret: &str, owner: &str, bridge: Bridge, call: &str) -> String {
 /// function body) with the extension's `chrome.*`, as its content scripts
 /// get it. An expression whose value is what `body` returns. `config` is
 /// the extension's `owner`, `origin`, `messages` and `manifest`, as JSON;
-/// `token`, that owner's ([`owner_token`]).
-pub fn injected_script(token: &str, bridge: Bridge, config: &str, body: &str) -> String {
+/// it speaks as `owner` ([`wrap`]).
+pub fn injected_script(
+    secret: &str,
+    owner: &str,
+    bridge: Bridge,
+    config: &str,
+    body: &str,
+) -> String {
     format!(
-        "(function () {{\nconst TOKEN = {};\nconst CHANNEL = {};\nconst BRIDGE = {};\n{RUNTIME}\n\
+        "(function () {{\n{}\n{RUNTIME}\n\
          return injected({config}, function (chrome, browser) {{\n{body}\n}});\n}})()\n\
          //# sourceURL={EXTENSION_SCRIPT}-injected.js\n",
-        json!(token),
-        json!(new_token()),
-        json!(bridge.name()),
+        constants(secret, owner, bridge),
     )
 }
 
@@ -198,6 +215,13 @@ pub fn page_scripts(sources: &Sources<'_>) -> Vec<String> {
         .iter()
         .filter(|e| e.enabled)
         .collect();
+    // First of them all, for the scripts below and those extensions run in
+    // the page later (`executeScript`). In the extensions' own pages too: a
+    // declaration cannot be under a condition, and alone it does nothing.
+    let hook = (sources.blocker
+        || !enabled.is_empty()
+        || sources.user_scripts.items().iter().any(|s| s.enabled))
+    .then(|| Hook::new(sources.token).script());
     // Only asked for when there are extensions.
     let catalog = (!enabled.is_empty()).then(|| ExtensionCatalog::for_dir(sources.extensions_dir));
     for e in enabled {
@@ -286,7 +310,9 @@ pub fn page_scripts(sources: &Sources<'_>) -> Vec<String> {
             ),
         ));
     }
-    out.into_iter().map(outside_extension_pages).collect()
+    hook.into_iter()
+        .chain(out.into_iter().map(outside_extension_pages))
+        .collect()
 }
 
 #[cfg(test)]
@@ -295,6 +321,7 @@ mod tests {
 
     use domain::{Extension, ExtensionId};
 
+    use super::test_page::in_node;
     use super::*;
     use crate::user_scripts::UserScriptFolder;
 
@@ -364,8 +391,11 @@ mod tests {
                 fs::write(Path::new(&out).join(format!("script{i}.js")), s).unwrap();
             }
         }
-        assert_eq!(scripts.len(), 2);
+        assert_eq!(scripts.len(), 3);
         assert!(scripts.iter().all(|s| s.starts_with(MARKER)));
+        // What they are answered through comes first.
+        assert_eq!(scripts[0], Hook::new("tok").script());
+        let scripts = &scripts[1..];
         assert!(
             scripts[0].contains("contentScript({owner: \"ext:ddkjiahejlhfcafbddmgiahcphecmpfh\"")
         );
@@ -389,7 +419,7 @@ mod tests {
         )));
         assert!(scripts.iter().all(|s| !s.contains("\"tok\"")));
         // WebView2 runs the extensions itself: only the user script.
-        assert_eq!(page_scripts(&sources(false)).len(), 1);
+        assert_eq!(page_scripts(&sources(false)).len(), 2);
         // The ad blocker's cosmetic filters come first.
         let with_blocker = page_scripts(&Sources {
             blocker: true,
@@ -400,8 +430,8 @@ mod tests {
             webapp: false,
             ..sources(false)
         });
-        assert_eq!(with_blocker.len(), 2);
-        assert!(with_blocker[0].contains("\nblockerCosmetic();\n"));
+        assert_eq!(with_blocker.len(), 3);
+        assert!(with_blocker[1].contains("\nblockerCosmetic();\n"));
     }
 
     #[test]
@@ -450,9 +480,11 @@ mod tests {
             media: false,
             webapp: false,
         });
-        assert_eq!(scripts.len(), 2);
+        // But the hook, which does nothing by itself.
+        assert_eq!(scripts.len(), 3);
+        assert_eq!(scripts[0], Hook::new("tok").script());
         let guard = format!("{MARKER}if (!{IN_EXTENSION_PAGE}) ");
-        assert!(scripts.iter().all(|s| s.starts_with(&guard)));
+        assert!(scripts[1..].iter().all(|s| s.starts_with(&guard)));
 
         let node = std::process::Command::new("node")
             .arg("-e")
@@ -478,5 +510,106 @@ mod tests {
                 String::from_utf8_lossy(&out.stdout)
             );
         }
+    }
+
+    /// Every script a page may get, on `bridge`: the browser's own, two of
+    /// an extension and a user script, both keeping values.
+    fn every_script(root: &Path, bridge: Bridge) -> Vec<String> {
+        let id = ExtensionId::parse("ddkjiahejlhfcafbddmgiahcphecmpfh").unwrap();
+        let ext_dir = root.join("ext");
+        let dir = extension_dir(&ext_dir, &id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            r#"{"name":"E","version":"1","content_scripts":[
+                {"matches":["https://a.test/*"],"js":["c.js"],"all_frames":true},
+                {"matches":["https://a.test/*"],"js":["c.js"],"all_frames":true}]}"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("c.js"),
+            "chrome.storage.local.get('a').then((r) => { document.title += r.a; });",
+        )
+        .unwrap();
+        let extensions = Extensions::from_items(vec![Extension {
+            id,
+            name: "E".into(),
+            version: "1".into(),
+            description: String::new(),
+            enabled: true,
+            popup: None,
+            options: None,
+        }]);
+        let us_dir = root.join("us");
+        let user_script = UserScriptFolder::new(&us_dir, Arc::new(|_: &str| Err("offline".into())))
+            .save(
+                "https://x/u.user.js",
+                "// ==UserScript==\n// @name U\n// @match https://a.test/*\n// @grant GM_getValue\n// ==/UserScript==\n\
+                 document.title += GM_getValue('n');",
+            )
+            .unwrap();
+        page_scripts(&Sources {
+            extensions_dir: &ext_dir,
+            extensions: Some(&extensions),
+            user_scripts_dir: &us_dir,
+            user_scripts: &UserScripts::from_items(vec![user_script]),
+            token: "tok",
+            bridge,
+            origins: Origins::CustomScheme,
+            state_dir: None,
+            blocker: true,
+            credentials: true,
+            focus: true,
+            links: true,
+            media: true,
+            webapp: true,
+        })
+    }
+
+    #[test]
+    fn no_page_script_leaves_a_name_a_page_can_see() {
+        for bridge in [Bridge::Ipc, Bridge::Android] {
+            let root = tempfile::tempdir().unwrap();
+            let scripts = every_script(root.path(), bridge);
+            for s in &scripts {
+                // Kept in the extension's own origin, never on a site.
+                let s = s.replace("\"__bu_granted_permissions\"", "");
+                assert!(!s.contains("__bu"), "{bridge:?}");
+            }
+            in_node(&format!(
+                "const page = openPage('https://a.test/');\
+                 const before = page.names();\
+                 for (const s of {}) page.run(s);\
+                 assert.deepEqual(page.names(), before);\
+                 assert.deepEqual(page.run('Reflect.ownKeys(fetch).map(String)'), page.run('Reflect.ownKeys(function () {{}}).map(String)'));\
+                 assert.ok(page.sent.length > 0, 'they ran');",
+                json!(scripts)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_field_the_page_watches_is_isolated_once_whatever_the_scripts() {
+        let root = tempfile::tempdir().unwrap();
+        // Two content scripts, then one the extension runs in the tab.
+        let mut scripts = every_script(root.path(), Bridge::Ipc);
+        scripts.push(injected_script(
+            "tok",
+            "ext:ddkjiahejlhfcafbddmgiahcphecmpfh",
+            Bridge::Ipc,
+            r#"{"owner": "ext:ddkjiahejlhfcafbddmgiahcphecmpfh", "manifest": {}}"#,
+            "document.fill = (el, v) => { el.value = v; };",
+        ));
+        in_node(&format!(
+            "const page = openPage('https://a.test/');\
+             for (const s of {}) page.run(s);\
+             page.run(`var seen = [], el = new HTMLInputElement();\
+               Object.defineProperty(el, 'value', {{ set(v) {{ seen.push(v); }}, get() {{}}, configurable: true }});\
+               el.value = 'page';\
+               document.fill(el, 'extension');`);\
+             assert.equal(page.run('seen.join()'), 'page', 'the page sees its own only');\
+             assert.equal(page.run('el.native'), 'extension');",
+            json!(scripts)
+        ));
     }
 }

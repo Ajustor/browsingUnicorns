@@ -423,8 +423,7 @@ class Downloads(private val context: Context) {
         private val NAMES_SCRIPT = """
             (() => {
               const bridge = window.BUDownloads;
-              if (!bridge || window.__buDownloadNames) return;
-              window.__buDownloadNames = true;
+              if (!bridge) return;
               const tell = (a) => {
                 try {
                   const href = a && a.href, name = a && a.download;

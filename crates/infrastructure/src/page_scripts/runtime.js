@@ -3,9 +3,10 @@
 // (background, popup, options) and user scripts.
 //
 // Each script gets its own copy, wrapped in a function that defines TOKEN,
-// CHANNEL (random, per script) and BRIDGE: nothing here is visible to the
-// page but the hook Rust answers through (`__buReply`), which the page cannot
-// replace and which only delivers to the channels the scripts registered.
+// CHANNEL (random, per script), BRIDGE and HOOK, where Rust's answers come
+// in (`hook.js`): nothing here is visible to the page (a site would recognise
+// the browser by it), and the hook only delivers to the channels the scripts
+// registered.
 
 // What sending a message uses, taken now, before the page's scripts run: a
 // page replacing them later (JSON.stringify, Object.assign, a `toJSON` or a
@@ -26,41 +27,11 @@ function deliver(reply) {
   else p.resolve(reply.result);
 }
 
-// The hook: replies go to their channel, events to every script of the
-// extension they are for.
-if (!Object.getOwnPropertyDescriptor(window, "__buReply")) {
-  const channels = new Map();
-  const listeners = [];
-  const hook = (msg) => {
-    if (!msg) return;
-    if (msg.event !== undefined) {
-      const to = listeners.filter((l) => l.owner === msg.owner);
-      // A message reaches every script of the extension in the page: the
-      // first answer wins, "no answer" only once none of them has one.
-      if (msg.event === "message") msg.answer = { left: to.length, done: false };
-      for (const l of to) l.f(msg);
-      return;
-    }
-    const to = channels.get(msg.ch);
-    if (to) to(msg);
-  };
-  Object.defineProperty(hook, "register", {
-    value: (ch, f) => { if (!channels.has(ch)) channels.set(ch, f); },
-  });
-  Object.defineProperty(hook, "listen", {
-    value: (ch, owner, f) => { if (channels.has(ch)) listeners.push({ owner, f }); },
-  });
-  Object.defineProperty(window, "__buReply", {
-    value: hook,
-    writable: false,
-    configurable: false,
-    enumerable: false,
-  });
-}
-window.__buReply.register(CHANNEL, deliver);
+// This script's channel in this document.
+const OWN_CHANNEL = HOOK.register(CHANNEL, deliver);
 
 function onEvents(owner, f) {
-  if (eventHandlers.length === 0) window.__buReply.listen(CHANNEL, owner, (msg) => eventHandlers.forEach((h) => h(msg)));
+  if (eventHandlers.length === 0) HOOK.listen(OWN_CHANNEL, owner, (msg) => eventHandlers.forEach((h) => h(msg)));
   eventHandlers.push(f);
 }
 
@@ -114,7 +85,7 @@ function send(owner, op, fields) {
     // No prototype: no `toJSON` nor setter of the page's sees it.
     const msg = createObject(null);
     msg.t = TOKEN;
-    msg.ch = CHANNEL;
+    msg.ch = OWN_CHANNEL;
     msg.id = id;
     msg.owner = owner;
     msg.op = op;
@@ -546,7 +517,6 @@ function fromBase64(b64) {
 // without CORS: those requests go through the browser. Same-origin ones,
 // and the ones the browser refuses ("not permitted"), stay the page's own.
 function hostFetch(call) {
-  if (window.fetch.__buHost) return;
   const pageFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const request = new Request(input, init);
@@ -575,7 +545,6 @@ function hostFetch(call) {
     Object.defineProperty(response, "url", { value: answer.url });
     return response;
   };
-  window.fetch.__buHost = true;
 }
 
 // What only extension pages (background, popup, options) have.
@@ -1044,8 +1013,9 @@ function makeGM(entry, values) {
 const EXTENSION_SCRIPT = "bu-extension-script";
 
 function isolateFieldValues() {
-  if (Object.getOwnPropertyDescriptor(window, "__buFieldValues")) return;
-  Object.defineProperty(window, "__buFieldValues", { value: true });
+  // Each script of the page's extensions calls this: once is enough, and
+  // wrapped again, the page's own values would pass for an extension's.
+  if (!HOOK.once("field values")) return;
   const define = Object.defineProperty;
   const fields = [window.HTMLInputElement, window.HTMLTextAreaElement, window.HTMLSelectElement];
   const nativeOf = (el, prop) => {
